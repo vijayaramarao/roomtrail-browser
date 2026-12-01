@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 
 const TOOLBAR_HEIGHT = 132;
-const HOME_URL = "https://search.brave.com/";
+const HOME_URL = "about:blank";
+const SEARCH_URL = "https://duckduckgo.com/?q=";
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 
@@ -27,7 +28,7 @@ function saveWorkspaces(list) {
 }
 function normalizedURL(value) {
   const input = String(value || "").trim();
-  if (!input) return HOME_URL;
+  if (!input || input === HOME_URL) return HOME_URL;
   try {
     const parsed = new URL(input);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
@@ -35,7 +36,7 @@ function normalizedURL(value) {
   if (/^[a-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/i.test(input) && input.includes(".")) {
     try { return new URL("https://" + input).href; } catch {}
   }
-  return "https://search.brave.com/search?q=" + encodeURIComponent(input);
+  return SEARCH_URL + encodeURIComponent(input);
 }
 function isWebURL(value) {
   try { const protocol = new URL(value).protocol; return protocol === "https:" || protocol === "http:"; }
@@ -50,7 +51,7 @@ class BrowserApp {
     this.activeTabId = null;
     this.window = new BaseWindow({
       width: 1320, height: 860, minWidth: 760, minHeight: 540,
-      title: "Quiet Browser — Prototype", backgroundColor: "#10120f"
+      title: "Roomtrail", backgroundColor: "#10120f"
     });
     this.toolbar = new WebContentsView({
       webPreferences: {
@@ -77,13 +78,13 @@ class BrowserApp {
       tabs: this.visibleTabs().map(t => ({
         id: t.id,
         title: t.view.webContents.getTitle() || "New tab",
-        url: t.view.webContents.getURL(),
+        url: t.view.webContents.getURL() === HOME_URL ? "" : t.view.webContents.getURL(),
         loading: t.view.webContents.isLoading(),
         canGoBack: t.view.webContents.navigationHistory.canGoBack(),
         canGoForward: t.view.webContents.navigationHistory.canGoForward(),
         active: t.id === this.activeTabId
       })),
-      activeUrl: active?.view.webContents.getURL() || "",
+      activeUrl: active && active.view.webContents.getURL() !== HOME_URL ? active.view.webContents.getURL() : "",
       activeTitle: active?.view.webContents.getTitle() || ""
     };
   }
@@ -129,6 +130,7 @@ class BrowserApp {
     });
     const blockNonWebNavigation = (event, details) => {
       const url = typeof details === "string" ? details : details?.url;
+      if (url === HOME_URL) return;
       if (!isWebURL(url)) event.preventDefault();
     };
     view.webContents.on("will-navigate", blockNonWebNavigation);
@@ -141,7 +143,10 @@ class BrowserApp {
     ses.setPermissionCheckHandler(() => false);
     this.activeTabId = tab.id;
     this.layout();
-    try { await view.webContents.loadURL(normalizedURL(target)); } catch {}
+    const destination = normalizedURL(target);
+    if (destination !== HOME_URL) {
+      try { await view.webContents.loadURL(destination); } catch {}
+    }
     this.sendState();
     return tab;
   }

@@ -1,8 +1,8 @@
 {
-  "name": "quiet-browser-prototype",
+  "name": "roomtrail-browser",
   "version": "0.1.0",
   "private": true,
-  "description": "A standalone desktop browser prototype organized around separate workspaces.",
+  "description": "An experimental desktop browser centered on named workspaces.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -14,15 +14,18 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "org.quietbrowser.prototype",
-    "productName": "Quiet Browser Prototype",
+    "appId": "org.roomtrail.browser",
+    "productName": "Roomtrail",
     "asar": true,
     "directories": {
       "output": "release"
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "LICENSE",
+      "PRIVACY.md",
+      "README.md"
     ],
     "win": {
       "target": [
@@ -33,7 +36,7 @@
           ]
         }
       ],
-      "artifactName": "Quiet-Browser-Prototype-${version}-Setup.${ext}"
+      "artifactName": "Roomtrail-${version}-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -48,5 +51,6 @@
     "app-builder-lib": {
       "minimatch": "11.0.10"
     }
-  }
+  },
+  "license": "GPL-3.0-or-later"
 }

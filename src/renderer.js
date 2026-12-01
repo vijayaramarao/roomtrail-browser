@@ -51,7 +51,7 @@ function render(state) {
   if (document.activeElement !== address) address.value = state.activeUrl || "";
   byId("back").disabled = !state.tabs.find(t => t.active)?.canGoBack;
   byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
-  document.title = state.activeTitle ? state.activeTitle + " — Quiet Browser" : "Quiet Browser — Prototype";
+  document.title = state.activeTitle ? state.activeTitle + " — Roomtrail" : "Roomtrail";
 }
 byId("address-form").addEventListener("submit", event => {
   event.preventDefault();

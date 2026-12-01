@@ -1,11 +1,11 @@
 # Contributing
 
-Thanks for helping evaluate the prototype. At this stage, the most useful contributions are:
+Thanks for helping make Roomtrail useful and privacy-respecting. Bug reports, reproducible fixes, usability feedback, and focused feature proposals are welcome.
 
-- reproducible bug reports (OS, steps, expected/actual behavior);
-- usability feedback on workspaces and tab handling;
-- focused feature proposals with the user problem they address.
+- Use dummy data. Never include credentials, browsing history, client information, or other private data in issues or pull requests.
+- Explain the user problem and include OS/steps for bugs.
+- Keep app telemetry, tracking, and unnecessary network calls out of contributions. Document any unavoidable third-party requests.
+- Contributions are licensed under GPL-3.0-or-later, the same terms as this project. Only submit work you have the right to license under those terms.
+- Do not claim security/privacy guarantees unsupported by the implementation.
 
-Please use dummy data, and never post credentials, browser history, client names, or other private information.
-
-**Code contributions are paused until the project selects and publishes a license.** Please open an issue first rather than sending a pull request with code.
+For security-sensitive vulnerabilities, do not open a public issue with exploit details. Use GitHub's private vulnerability reporting if enabled; otherwise contact the maintainers privately through the GitHub profile.

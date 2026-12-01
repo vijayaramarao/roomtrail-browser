@@ -1,34 +1,38 @@
 # Roomtrail
 
-An experimental desktop browser centered on named workspaces. Roomtrail is a working early build, not a finished or security-reviewed browser.
+Roomtrail is an open-source experiment toward a simpler, privacy-first desktop browser, with workspaces as a possible differentiator. It is early software, not a finished or security-reviewed browser.
+
+Licensed under [GPL-3.0-or-later](LICENSE).
 
 ## Try it
 
-Requires Node.js 22 or newer. From the project folder:
+Requires Node.js 22 or newer:
 
 ```sh
 npm install
 npm start
 ```
 
-It has tabs and basic navigation, persistent workspaces with separate Chromium storage partitions, and a per-workspace clear-data action. Website permissions are denied by default. Core workspace, tab, and cookie-separation flows passed an isolated smoke test; that is not a security audit or full compatibility test.
+It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, and website permissions denied by default. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
 
-**Use dummy data only.** Workspace partitions are not a hardened security boundary. Do not use Roomtrail for sensitive accounts or information. It has no signed update or security-response process.
+**Use dummy data only.** Workspace partitions are not a hardened security boundary. Built-in ad/tracker blocking, secure updates, and a signed installer are not implemented yet.
+
+## Privacy status
+
+The current build contains no app analytics, telemetry, account, or sync service. New tabs open locally without loading a website. If you search from the address bar, the query goes directly to DuckDuckGo; websites you visit receive ordinary connection information. This build does not block website trackers. See [PRIVACY.md](PRIVACY.md) for the current data-flow notes.
 
 ## Product direction
 
-The long-term hypothesis is a paid, minimalist browser for people who want a calmer interface, useful privacy protections, and dependable security updates. Workspace organization is one possible point of difference. This build does **not** yet include an ad/tracker blocker, payment system, or automatic update service; no price or release promise has been set. The project is independent and is not affiliated with Brave.
+The goal is a calm, privacy-respecting browser that is free to use and community-maintained. Optional one-time contributions of $5–$10 AUD are a hypothesis, not a requirement or price promise. Security updates remain the priority; no “lifetime updates” promise is made.
 
-## Windows packaging
+## Windows build
 
-`npm run dist:win` builds an x64 NSIS installer into `release/`. The installer is unsigned and has not been verified on a clean Windows installation.
+`npm run dist:win` builds an x64 NSIS installer into `release/`. It is unsigned and has not been verified on a clean Windows installation.
 
 ## Contribute
 
-Bug reports, usability feedback, and feature proposals are welcome through GitHub Issues. Include your OS and steps to reproduce; never include credentials or private browsing data.
+Bug reports, usability feedback, and code contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md), use dummy data, and do not post credentials or private browsing information.
 
-A project license has not yet been selected, so please hold off on code pull requests until licensing terms are added. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## Status
 
-## Status and name
-
-Roomtrail is a provisional name and has not been legally cleared. This project is independent and unaffiliated with browser vendors. It is not ready for public distribution. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work.
+Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work.
