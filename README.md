@@ -25,6 +25,10 @@ The current build contains no app analytics, telemetry, account, or sync service
 
 The goal is a calm, privacy-respecting browser that is free to use and community-maintained. Optional one-time contributions of $5–$10 AUD are a hypothesis, not a requirement or price promise. Security updates remain the priority; no “lifetime updates” promise is made.
 
+## Verification status
+
+`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. Windows CI builds the unpacked app and confirms its toolbar starts; it does not install the NSIS package or verify real-site compatibility, filtering exceptions in-browser, upgrades, or uninstall.
+
 ## Windows build
 
 `npm run dist:win` builds an x64 NSIS installer into `release/`. A maintainer can also run the manual **Windows build** workflow from GitHub Actions; it stores an unsigned artifact for 14 days. Neither path signs the installer or establishes release readiness; install/update/data-clearing behavior still needs verification on a clean Windows account.

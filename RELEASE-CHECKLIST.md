@@ -12,7 +12,8 @@ Status: early community build; not ready for sensitive use or general release. C
 ## Before a public beta
 
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
-- [ ] Verify blocker behavior, per-host exceptions, site compatibility, and protection-status failure handling on supported Windows builds.
+- [x] Verify source syntax and representative bundled-filter matches; smoke-launch the packaged toolbar on Windows CI.
+- [ ] Verify real request blocking, per-host exceptions, site compatibility, failure states, installer install/upgrade/uninstall on a clean Windows account.
 - [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
