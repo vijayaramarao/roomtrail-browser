@@ -1,0 +1,145 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
+const path = require("node:path");
+const { spawn, execFileSync } = require("node:child_process");
+
+const appPath = path.resolve(process.argv[2] || "");
+if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
+
+const counts = { pages: 0, trackers: 0 };
+const server = http.createServer((req, res) => {
+  if (req.url === "/metrics") {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(counts));
+    return;
+  }
+  if (req.url === "/collect.js") {
+    counts.trackers++;
+    res.writeHead(200, { "content-type": "application/javascript", "cache-control": "no-store" });
+    res.end("window.roomtrailTrackerRequestSeen = true;");
+    return;
+  }
+  counts.pages++;
+  const trackerUrl = `http://google-analytics.com:${server.address().port}/collect.js`;
+  res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+  res.end(`<!doctype html><title>Local test page</title><script src="${trackerUrl}"></script>`);
+});
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function freePort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.listen(0, "127.0.0.1", resolve).once("error", reject));
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+async function waitFor(check, description, child, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (child?.exitCode !== null) throw new Error(`Roomtrail exited early (code ${child.exitCode}) while waiting for ${description}`);
+    const value = await check();
+    if (value) return value;
+    await delay(250);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+async function cdpFor(target) {
+  if (typeof WebSocket !== "function") throw new Error("Node WebSocket support is unavailable");
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  const pending = new Map();
+  let nextId = 1;
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  });
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  return {
+    evaluate(expression) {
+      const id = nextId++;
+      const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
+      return result.then(response => {
+        if (response.result?.exceptionDetails) throw new Error(response.result.exceptionDetails.text);
+        return response.result?.value;
+      });
+    },
+    close() { socket.close(); }
+  };
+}
+async function metrics() {
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/metrics`);
+  if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
+  return response.json();
+}
+
+let app;
+let cdp;
+(async () => {
+  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
+  const debugPort = await freePort();
+  app = spawn(appPath, [
+    `--remote-debugging-port=${debugPort}`,
+    "--host-resolver-rules=MAP * 127.0.0.1",
+    "--no-proxy-server"
+  ], { stdio: "ignore", windowsHide: true });
+  app.once("error", error => { throw error; });
+
+  const target = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    const targets = await response.json();
+    return targets.find(item => item.type === "page" && item.title === "Roomtrail") || null;
+  }, "the Roomtrail toolbar", app, 25000);
+  cdp = await cdpFor(target);
+  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
+
+  const pageUrl = `http://publisher.example:${server.address().port}/`;
+  assert.equal(await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`), true);
+  await waitFor(async () => (await metrics()).pages >= 1, "the local test page", app);
+  await delay(500);
+  assert.equal((await metrics()).trackers, 0, "EasyPrivacy should block the tracker on the protected hostname");
+  let state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.activeHostname, "publisher.example");
+  assert.equal(state.siteFilteringPaused, false);
+
+  await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
+  await waitFor(async () => {
+    const value = await metrics();
+    return value.pages >= 2 && value.trackers >= 1;
+  }, "tracker request after pausing filters for this hostname", app);
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.siteFilteringPaused, true);
+
+  await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
+  await waitFor(async () => (await metrics()).pages >= 3, "page reload after resuming filters", app);
+  await delay(500);
+  assert.equal((await metrics()).trackers, 1, "resuming filters should block the tracker again");
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.siteFilteringPaused, false);
+
+  await cdp.evaluate('window.browserAPI.addWorkspace("Integration")');
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`);
+  await waitFor(async () => (await metrics()).pages >= 4, "the same hostname in a fresh workspace", app);
+  await delay(500);
+  assert.equal((await metrics()).trackers, 1, "filter exceptions must not leak into another workspace");
+  process.stdout.write("Windows integration passed: packaged UI starts; local tracker is blocked, allowed only while paused, blocked again on resume, and workspace exceptions remain isolated.\n");
+})().catch(error => {
+  process.stderr.write(`${error.stack || error}\n`);
+  process.exitCode = 1;
+}).finally(() => {
+  cdp?.close();
+  server.close();
+  if (app && app.exitCode === null) {
+    try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  }
+});

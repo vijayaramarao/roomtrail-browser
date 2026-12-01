@@ -26,29 +26,8 @@ jobs:
         run: npm run check:privacy
       - name: Build unsigned installer
         run: npm run dist:win
-      - name: Smoke-launch packaged browser
-        shell: pwsh
-        run: |
-          $app = (Resolve-Path 'release/win-unpacked/Roomtrail.exe').Path
-          $process = Start-Process -FilePath $app -ArgumentList '--remote-debugging-port=9333' -PassThru -WindowStyle Hidden
-          try {
-            $deadline = (Get-Date).AddSeconds(25)
-            $toolbar = $null
-            while ((Get-Date) -lt $deadline) {
-              $process.Refresh()
-              if ($process.HasExited) { throw "Roomtrail exited during startup (code $($process.ExitCode))." }
-              try {
-                $targets = Invoke-RestMethod -Uri 'http://127.0.0.1:9333/json/list' -TimeoutSec 1
-                $toolbar = $targets | Where-Object { $_.title -eq 'Roomtrail' } | Select-Object -First 1
-                if ($toolbar) { break }
-              } catch {}
-              Start-Sleep -Milliseconds 500
-            }
-            if (-not $toolbar) { throw 'Roomtrail did not expose its local toolbar page before timeout.' }
-            Write-Host "Roomtrail toolbar started: $($toolbar.url)"
-          } finally {
-            if ($process -and -not $process.HasExited) { taskkill /PID $process.Id /T /F | Out-Null }
-          }
+      - name: Smoke-test packaged browser on a local fixture
+        run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Store installer for evaluation
         uses: actions/upload-artifact@v4
         with:
