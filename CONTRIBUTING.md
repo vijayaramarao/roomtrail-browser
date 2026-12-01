@@ -9,4 +9,4 @@ Thanks for helping make Roomtrail useful and privacy-respecting. Bug reports, re
 - Filter-list changes must record upstream versions/commit and preserve required attribution; browser releases must not download new rules automatically.
 - Do not claim security/privacy guarantees unsupported by the implementation.
 
-For security-sensitive vulnerabilities, do not open a public issue with exploit details. Use GitHub's private vulnerability reporting if enabled; otherwise contact the maintainers privately through the GitHub profile.
+For security-sensitive vulnerabilities, do not open a public issue with exploit details. Use the enabled private vulnerability reporting form described in [SECURITY.md](SECURITY.md).

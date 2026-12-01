@@ -35,4 +35,4 @@ Bug reports, usability feedback, and code contributions are welcome. Please read
 
 ## Status
 
-Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work.
+Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work and [SECURITY.md](SECURITY.md) for vulnerability reporting and update status.
