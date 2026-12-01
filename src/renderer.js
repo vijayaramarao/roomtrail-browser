@@ -76,10 +76,13 @@ function render(state) {
   byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
   document.title = state.activeTitle ? state.activeTitle + " — Roomtrail" : "Roomtrail";
 }
-byId("address-form").addEventListener("submit", event => {
+byId("address-form").addEventListener("submit", async event => {
   event.preventDefault();
-  window.browserAPI.navigate(address.value);
-  address.blur();
+  const accepted = await window.browserAPI.navigate(address.value);
+  byId("notice").textContent = accepted
+    ? "Experimental · site permissions are denied by default"
+    : "Local paths and unsupported URL schemes are not sent to search.";
+  if (accepted) address.blur();
 });
 byId("back").addEventListener("click", () => window.browserAPI.back());
 byId("forward").addEventListener("click", () => window.browserAPI.forward());

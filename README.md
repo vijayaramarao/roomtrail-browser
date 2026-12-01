@@ -19,7 +19,7 @@ It has tabs/navigation, persistent workspaces with separate Chromium storage par
 
 ## Privacy status
 
-The current build contains no app analytics, telemetry, account, or sync service. New tabs open locally without loading a website. If you search from the address bar, the query goes directly to DuckDuckGo; websites you visit receive ordinary connection information. Bundled filter rules are applied locally, without filter-list downloads or browsing telemetry. This is not anonymity protection. See [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for data flow, rule snapshot, and licences.
+The current build contains no app analytics, telemetry, account, or sync service. New tabs open locally without loading a website. If you search from the address bar, the query goes directly to DuckDuckGo; website and search requests expose ordinary connection information. Local paths and unsupported URL schemes are rejected rather than submitted as searches. Bundled filter rules are applied locally, without filter-list downloads or browsing telemetry. This is not anonymity protection. See [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for data flow, rule snapshot, and licences.
 
 ## Product direction
 
