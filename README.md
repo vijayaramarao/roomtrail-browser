@@ -13,7 +13,7 @@ npm install
 npm start
 ```
 
-It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, and website permissions denied by default. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
+It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, website permissions denied by default, and a save-location prompt before downloads are written. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
 
 **Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules, with a per-host pause/resume control scoped to the current workspace. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
 

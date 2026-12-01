@@ -1,4 +1,4 @@
-const { app, BaseWindow, WebContentsView, ipcMain, session } = require("electron");
+const { app, BaseWindow, WebContentsView, ipcMain, session, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -43,6 +43,7 @@ class BrowserApp {
     this.activeWorkspaceId = this.workspaces[0].id;
     this.tabs = [];
     this.activeTabId = null;
+    this.downloadSessions = new Set();
     this.window = new BaseWindow({
       width: 1320, height: 860, minWidth: 760, minHeight: 540,
       title: "Roomtrail", backgroundColor: "#10120f"
@@ -169,6 +170,23 @@ class BrowserApp {
     }
     const ses = session.fromPartition(workspace.partition);
     if (blocker && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
+    if (!this.downloadSessions.has(ses)) {
+      this.downloadSessions.add(ses);
+      ses.on("will-download", async (_event, item) => {
+        item.pause();
+        const filename = path.basename(item.getFilename().replaceAll("\\", "/")) || "download";
+        try {
+          const choice = await dialog.showSaveDialog(this.window, {
+            title: "Save download",
+            buttonLabel: "Save",
+            defaultPath: path.join(app.getPath("downloads"), filename)
+          });
+          if (item.getState() === "cancelled") return;
+          if (choice.canceled || !choice.filePath) item.cancel();
+          else { item.setSavePath(choice.filePath); item.resume(); }
+        } catch { item.cancel(); }
+      });
+    }
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
     this.activeTabId = tab.id;
