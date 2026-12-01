@@ -1,6 +1,6 @@
 # Roomtrail release checklist
 
-Status: early community build; not ready for sensitive use or general release. The current change passes focused Windows installer/app checks and an independent diff review; broad security, real-site, older-version upgrade, and release-process gates remain.
+Status: early community build; not ready for sensitive use or general release. The current change passes focused Windows installer/app checks and an independent diff review; broad security, real-site, actual release migration, and release-process gates remain.
 
 ## Prepared
 
@@ -16,13 +16,15 @@ Status: early community build; not ready for sensitive use or general release. T
 
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
 - [x] Verify source syntax and representative bundled-filter matches.
-- [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/reinstall/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
+- [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
 - [ ] Verify real-site compatibility and failure states.
-- [ ] Verify upgrade from an older app version on a clean Windows account; current CI checks a fresh install, same-version reinstall, and uninstall.
+- [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
+- [ ] Verify migration from an actual prior release with existing user data.
 - [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
-- [ ] Build/sign the Windows package and test install, update, data deletion, and uninstall on a clean account.
+- [ ] Sign the Windows package for distribution.
+- [ ] Verify update and data-deletion behavior with an existing user profile.
 - [ ] Review data flows, accessibility, crash/log behavior, and site breakage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 
