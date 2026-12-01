@@ -418,9 +418,10 @@ function registerIPC() {
     await browserApp.createTab(value || HOME_URL);
   });
   ipcMain.handle("browser:close-tab", (event, id) => fromToolbar(event) && browserApp.closeTab(id));
-  ipcMain.handle("browser:activate-tab", (event, id) => {
+  ipcMain.handle("browser:activate-tab", async (event, id) => {
     if (!fromToolbar(event) || !browserApp.visibleTabs().some(t => t.id === id)) return;
-    browserApp.activeTabId = id; browserApp.layout(); browserApp.sendState();
+    await browserApp.selectTab(browserApp.tabs.find(t => t.id === id));
+    browserApp.layout(); browserApp.sendState();
   });
   ipcMain.handle("browser:workspace", (event, id) => fromToolbar(event) && browserApp.switchWorkspace(id));
   ipcMain.handle("browser:add-workspace", (event, name) => fromToolbar(event) && browserApp.addWorkspace(name));
