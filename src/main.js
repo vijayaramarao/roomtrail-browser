@@ -239,12 +239,12 @@ function installSiteFilteringOverrides() {
     if (app.commandLine.hasSwitch("roomtrail-filter-debug")) {
       console.log(`[roomtrail-filter-check] request=${details.resourceType} host=${hostnameOf(details.url)} source=${hostnameOf(details.referrer)} contents=${contentsId ?? "none"} paused=${paused}`);
     }
-    if (paused) return callback({});
+    if (paused) return callback({ cancel: false });
     onBeforeRequest(details, callback);
   };
   const onHeadersReceived = blocker.onHeadersReceived.bind(blocker);
   blocker.onHeadersReceived = (details, callback) => {
-    if (browserApp?.isSiteFilteringPaused(details.webContentsId ?? details.webContents?.id, details.url)) return callback({});
+    if (browserApp?.isSiteFilteringPaused(details.webContentsId ?? details.webContents?.id, details.url)) return callback({ cancel: false });
     onHeadersReceived(details, callback);
   };
   const onInjectCosmeticFilters = blocker.onInjectCosmeticFilters.bind(blocker);
