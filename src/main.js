@@ -103,7 +103,8 @@ class BrowserApp {
       activeTitle: active?.view.webContents.getTitle() || "",
       activeHostname: hostnameOf(active?.view.webContents.getURL()),
       protectionEnabled: Boolean(blocker),
-      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(active.view.webContents.getURL())))
+      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(active.view.webContents.getURL()))),
+      activeError: active?.error || ""
     };
   }
   sendState() {
@@ -131,7 +132,7 @@ class BrowserApp {
         webviewTag: false, allowRunningInsecureContent: false
       }
     });
-    const tab = { id: newId(), workspaceId: workspace.id, view };
+    const tab = { id: newId(), workspaceId: workspace.id, view, error: "" };
     this.tabs.push(tab);
     this.window.contentView.addChildView(view);
     view.webContents.setWindowOpenHandler(({ url }) => {
@@ -153,6 +154,16 @@ class BrowserApp {
     };
     view.webContents.on("will-navigate", blockNonWebNavigation);
     view.webContents.on("will-redirect", blockNonWebNavigation);
+    view.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
+      if (!isMainFrame) return;
+      tab.error = "";
+      this.sendState();
+    });
+    view.webContents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return;
+      tab.error = /^ERR_[A-Z0-9_]+$/.test(errorDescription) ? errorDescription : "ERR_LOAD_FAILED";
+      this.sendState();
+    });
     for (const event of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
       view.webContents.on(event, () => this.sendState());
     }

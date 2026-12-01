@@ -13,6 +13,16 @@ function makeButton(className, text, label) {
 function render(state) {
   if (!state) return;
   latest = state;
+  const notice = byId("notice");
+  if (state.activeError) {
+    notice.textContent = `Page failed to load (${state.activeError}). Check the address or connection and retry.`;
+    notice.dataset.kind = "error";
+    notice.setAttribute("role", "alert");
+  } else if (notice.dataset.kind === "error") {
+    notice.textContent = "";
+    delete notice.dataset.kind;
+    notice.setAttribute("role", "status");
+  }
   const privacyNote = byId("privacy-note");
   privacyNote.lastChild.textContent = state.protectionEnabled
     ? " Local filtering · no app telemetry"

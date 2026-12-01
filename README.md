@@ -27,7 +27,7 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 
 ## Verification status
 
-`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. Windows CI builds the unpacked app and confirms its toolbar starts; it does not install the NSIS package or verify real-site compatibility, filtering exceptions in-browser, upgrades, or uninstall.
+`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. Windows CI builds the unpacked app and verifies tracker blocking, per-site pause/resume, and workspace isolation on a local fixture ([latest run](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46727464799)). It does not install the NSIS package or establish real-site compatibility, upgrades, or uninstall. Navigation failures now have a local error status; this UI change has not yet been independently reviewed.
 
 ## Windows build
 
