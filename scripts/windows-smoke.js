@@ -84,10 +84,10 @@ async function metrics() {
 
 let app;
 let cdp;
+const diagnostics = [];
 (async () => {
   await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
   const debugPort = await freePort();
-  const diagnostics = [];
   app = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
