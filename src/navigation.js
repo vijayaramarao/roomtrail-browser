@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 const HOME_URL = "about:blank";
 const SEARCH_URL = "https://duckduckgo.com/?q=";
 

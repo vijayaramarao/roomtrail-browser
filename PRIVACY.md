@@ -9,6 +9,7 @@ These notes describe the current early build and must be updated whenever behavi
 - Workspace configuration is stored locally in the Electron user-data directory. Browser cookies and site storage are held in separate local Chromium partitions for each workspace.
 - The “Clear space” action clears site storage and cache for the selected workspace; it does not delete the workspace configuration. Per-site filter exceptions are stored in that local workspace configuration and can be removed by resuming filtering on the site.
 - Website permission requests are denied by default.
+- Downloads initiated by a page use a native save dialog with a suggested filename; the user chooses the destination or cancels. Saved files live outside Roomtrail workspaces and are not deleted by “Clear space.”
 
 ## Network requests you initiate
 

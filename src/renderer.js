@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 const byId = id => document.getElementById(id);
 const address = byId("address");
 let latest = null;
@@ -94,6 +95,7 @@ byId("address-form").addEventListener("submit", async event => {
     : "Local paths and unsupported URL schemes are not sent to search.";
   if (accepted) address.blur();
 });
+byId("legal").addEventListener("click", () => window.browserAPI.openLegal());
 byId("back").addEventListener("click", () => window.browserAPI.back());
 byId("forward").addEventListener("click", () => window.browserAPI.forward());
 byId("reload").addEventListener("click", () => window.browserAPI.reload());

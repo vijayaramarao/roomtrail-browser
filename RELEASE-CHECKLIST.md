@@ -4,7 +4,10 @@ Status: early community build; not ready for sensitive use or general release. C
 
 ## Prepared
 
-- [x] GPL-3.0-or-later source licence.
+- [x] GPL-3.0-or-later source licence and project copyright/contributor statement.
+- [x] Runtime dependency license texts, Chromium credits, filter-list source/license notices, and locked dependency attribution inventory included in the app/source.
+- [ ] Verify the in-app offline legal notice opens and displays the complete license/attribution content in the packaged build.
+- [ ] Verify a Windows artifact includes its exact source commit pointer and license/attribution bundle.
 - [x] Local blank new tabs; searches only leave the app after user input.
 - [x] No analytics, telemetry, account, or sync code in the current build.
 - [x] Renderer sandboxing, context isolation, and web security enabled.

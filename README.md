@@ -2,7 +2,7 @@
 
 Roomtrail is an open-source experiment toward a simpler, privacy-first desktop browser, with workspaces as a possible differentiator. It is early software, not a finished or security-reviewed browser.
 
-Licensed under [GPL-3.0-or-later](LICENSE).
+Licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party credit details are in [COPYRIGHT.md](COPYRIGHT.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [DEPENDENCY_ATTRIBUTIONS.md](DEPENDENCY_ATTRIBUTIONS.md). The app includes a **Legal** control intended to display the GPL text and notices offline; verify it in a packaged build before release.
 
 ## Try it
 
@@ -39,4 +39,4 @@ Bug reports, usability feedback, and code contributions are welcome. Please read
 
 ## Status
 
-Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work and [SECURITY.md](SECURITY.md) for vulnerability reporting and update status.
+Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work, [LEGAL_REVIEW.md](LEGAL_REVIEW.md) for the repository attribution/compliance review, and [SECURITY.md](SECURITY.md) for vulnerability reporting and update status.

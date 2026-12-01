@@ -25,9 +25,11 @@
     "files": [
       "src/**/*",
       "package.json",
+      "COPYRIGHT.md",
       "LICENSE",
       "PRIVACY.md",
       "README.md",
+      "DEPENDENCY_ATTRIBUTIONS.md",
       "THIRD_PARTY_NOTICES.md",
       "licenses/**/*"
     ],
@@ -59,5 +61,6 @@
   "license": "GPL-3.0-or-later",
   "dependencies": {
     "@ghostery/adblocker-electron": "2.20.3"
-  }
+  },
+  "author": "Vijaya Ramarao Bandla"
 }

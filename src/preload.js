@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("browserAPI", {
   state: () => ipcRenderer.invoke("browser:state"),
+  openLegal: () => ipcRenderer.invoke("browser:open-legal"),
   navigate: value => ipcRenderer.invoke("browser:navigate", value),
   newTab: value => ipcRenderer.invoke("browser:new-tab", value),
   closeTab: id => ipcRenderer.invoke("browser:close-tab", id),

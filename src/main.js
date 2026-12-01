@@ -1,7 +1,9 @@
-const { app, BaseWindow, WebContentsView, ipcMain, session } = require("electron");
+// SPDX-License-Identifier: GPL-3.0-or-later
+const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, hostnameOf } = require("./navigation");
 
@@ -44,6 +46,7 @@ class BrowserApp {
     this.tabs = [];
     this.activeTabId = null;
     this.downloadSessions = new Set();
+    this.legalWindow = null;
     this.window = new BaseWindow({
       width: 1320, height: 860, minWidth: 760, minHeight: 540,
       title: "Roomtrail", backgroundColor: "#10120f"
@@ -85,6 +88,73 @@ class BrowserApp {
     this.sendState();
     tab.view.webContents.reload();
     return true;
+  }
+  openLegal() {
+    if (this.legalWindow && !this.legalWindow.isDestroyed()) {
+      this.legalWindow.focus();
+      return;
+    }
+    const appRoot = app.getAppPath();
+    const read = name => {
+      try { return fs.readFileSync(path.join(appRoot, name), "utf8"); }
+      catch { return `Unable to load ${name} from this build.`; }
+    };
+    const escape = value => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    let runtimeLicenses = "";
+    try {
+      runtimeLicenses = fs.readdirSync(path.join(appRoot, "licenses", "runtime"))
+        .filter(name => name.endsWith(".txt"))
+        .sort()
+        .map(name => `<details><summary>${escape(name)}</summary><pre>${escape(read(path.join("licenses", "runtime", name)))}</pre></details>`)
+        .join("");
+    } catch { runtimeLicenses = "Runtime license files are unavailable in this build."; }
+    const chromiumCreditsURL = pathToFileURL(path.join(appRoot, "licenses", "Electron-LICENSES.chromium.html")).href;
+    const copyright = "Copyright © 2026 Vijaya Ramarao Bandla and contributors.";
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <meta name="viewport" content="width=device-width">
+  <title>Roomtrail legal notices</title>
+  <style>
+    body{margin:0;padding:28px;background:#11130f;color:#eff1e8;font:15px/1.55 system-ui,sans-serif}
+    main{max-width:900px;margin:auto}h1,h2{color:#d5fb70}
+    details{margin:14px 0;padding:12px;border:1px solid #30352c;border-radius:8px;background:#171a15}
+    summary{cursor:pointer;color:#d5fb70;font-weight:650}
+    pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0c0e0b;padding:14px;border-radius:6px;font:12px/1.5 ui-monospace,monospace}
+    a{color:#d5fb70}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>About Roomtrail</h1>
+    <p>${escape(copyright)} Individual contributors retain copyright in their own original contributions.</p>
+    <p>Roomtrail is free software licensed under GNU GPL version 3 or (at your option) any later version. You may convey and modify it under those terms. The software is provided without warranty to the extent permitted by law.</p>
+    <p>This build has no app analytics, account, or sync service; websites and search providers still receive ordinary connection information.</p>
+    <details><summary>Read the full GNU GPL-3.0-or-later license</summary><pre>${escape(read("LICENSE"))}</pre></details>
+    <details><summary>Read project and third-party notices</summary><pre>${escape(read("THIRD_PARTY_NOTICES.md"))}</pre></details>
+    <details><summary>Read the complete dependency attribution manifest</summary><pre>${escape(read("DEPENDENCY_ATTRIBUTIONS.md"))}</pre></details>
+    <details><summary>Read runtime package license texts</summary>${runtimeLicenses}</details>
+    <details><summary>Read NSIS installer license matrix</summary><pre>${escape(read("licenses/NSIS-LICENSES.wiki"))}</pre></details>
+    <p><a href="${escape(chromiumCreditsURL)}">Open Electron/Chromium component credits</a></p>
+    <details><summary>Privacy and data-flow notes</summary><pre>${escape(read("PRIVACY.md"))}</pre></details>
+  </main>
+</body>
+</html>`;
+    const win = new BrowserWindow({
+      parent: this.window,
+      width: 820, height: 760, minWidth: 560, minHeight: 480,
+      title: "Roomtrail — About and legal notices",
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false }
+    });
+    this.legalWindow = win;
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    win.webContents.on("will-navigate", (event, url) => {
+      if (!url.startsWith("data:text/html") && url !== chromiumCreditsURL) event.preventDefault();
+    });
+    win.on("closed", () => { if (this.legalWindow === win) this.legalWindow = null; });
+    win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => win.close());
   }
   state() {
     const active = this.activeTab();
@@ -282,6 +352,7 @@ function fromToolbar(event) {
 }
 function registerIPC() {
   ipcMain.handle("browser:state", event => fromToolbar(event) ? browserApp.state() : null);
+  ipcMain.handle("browser:open-legal", event => fromToolbar(event) && browserApp.openLegal());
   ipcMain.handle("browser:navigate", (event, value) => fromToolbar(event) && browserApp.navigate(value));
   ipcMain.handle("browser:new-tab", async (event, value) => {
     if (!fromToolbar(event)) return;
