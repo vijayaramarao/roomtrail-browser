@@ -1,4 +1,4 @@
-const { app, BaseWindow, WebContentsView, ipcMain, session, dialog } = require("electron");
+const { app, BaseWindow, WebContentsView, ipcMain, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -172,19 +172,13 @@ class BrowserApp {
     if (blocker && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
     if (!this.downloadSessions.has(ses)) {
       this.downloadSessions.add(ses);
-      ses.on("will-download", async (_event, item) => {
-        item.pause();
+      ses.on("will-download", (_event, item) => {
         const filename = path.basename(item.getFilename().replaceAll("\\", "/")) || "download";
-        try {
-          const choice = await dialog.showSaveDialog(this.window, {
-            title: "Save download",
-            buttonLabel: "Save",
-            defaultPath: path.join(app.getPath("downloads"), filename)
-          });
-          if (item.getState() === "cancelled") return;
-          if (choice.canceled || !choice.filePath) item.cancel();
-          else { item.setSavePath(choice.filePath); item.resume(); }
-        } catch { item.cancel(); }
+        item.setSaveDialogOptions({
+          title: "Save download",
+          buttonLabel: "Save",
+          defaultPath: path.join(app.getPath("downloads"), filename)
+        });
       });
     }
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
