@@ -4,11 +4,13 @@ const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+const os = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
 
+const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-smoke-"));
 const counts = { pages: 0, trackers: 0 };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
@@ -103,7 +105,8 @@ const diagnostics = [];
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
     "--host-resolver-rules=MAP * 127.0.0.1",
-    "--no-proxy-server"
+    "--no-proxy-server",
+    `--user-data-dir=${userDataDir}`
   ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
   app.once("error", error => { throw error; });
@@ -117,6 +120,8 @@ const diagnostics = [];
   cdp = await cdpFor(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
 
+  let state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off");
   const pageUrl = `http://publisher.example:${server.address().port}/`;
   assert.equal(await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`), true);
   await waitFor(async () => (await metrics()).pages >= 1, "the local test page", app);
@@ -129,7 +134,7 @@ const diagnostics = [];
   await pageCdp.command("Network.enable");
   await delay(500);
   assert.equal((await metrics()).trackers, 0, "EasyPrivacy should block the tracker on the protected hostname");
-  let state = await cdp.evaluate("window.browserAPI.state()");
+  state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
 
@@ -157,7 +162,21 @@ const diagnostics = [];
   await waitFor(async () => (await metrics()).pages >= 4, "the same hostname in a fresh workspace", app);
   await delay(500);
   assert.equal((await metrics()).trackers, 1, "filter exceptions must not leak into another workspace");
-  process.stdout.write("Windows integration passed: packaged UI starts; local tracker is blocked, allowed only while paused, blocked again on resume, and workspace exceptions remain isolated.\n");
+  await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
+  const privateAddress = `http://user:secret@publisher.example:${server.address().port}/restore?token=retained#private-fragment`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
+  await waitFor(async () => {
+    const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+    return /\/restore\?token=retained$/.test(data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] || "");
+  }, "opt-in tab address persistence", app);
+  let stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  let saved = stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs[0];
+  assert.match(saved, /\?token=retained$/, "query parameters should be retained");
+  assert.doesNotMatch(saved, /user|secret|private-fragment/, "credentials and fragments must be removed");
+  await cdp.evaluate("window.browserAPI.setRestoreTabs(false)");
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.deepEqual(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs, [], "opt-out should delete saved addresses");
+  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; opted-in URLs retain queries but strip credentials/fragments; opt-out deletes saved addresses.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
@@ -170,4 +189,5 @@ const diagnostics = [];
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
   }
+  try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
 });

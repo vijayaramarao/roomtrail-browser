@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("browserAPI", {
   reload: () => ipcRenderer.invoke("browser:reload"),
   toggleSiteFiltering: () => ipcRenderer.invoke("browser:toggle-site-filtering"),
   endWorkspace: () => ipcRenderer.invoke("browser:end-workspace"),
+  setRestoreTabs: enabled => ipcRenderer.invoke("browser:restore-tabs", enabled),
   onFocusAddress: callback => ipcRenderer.on("browser:focus-address", callback),
   onState: callback => {
     const listener = (_event, state) => callback(state);
