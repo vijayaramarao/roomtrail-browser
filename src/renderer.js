@@ -15,12 +15,27 @@ function render(state) {
   latest = state;
   const privacyNote = byId("privacy-note");
   privacyNote.lastChild.textContent = state.protectionEnabled
-    ? " Tracker filtering on · no app telemetry"
+    ? " Local filtering · no app telemetry"
     : " Filtering unavailable · no app telemetry";
   privacyNote.classList.toggle("unavailable", !state.protectionEnabled);
   privacyNote.title = state.protectionEnabled
     ? "Best-effort EasyList and EasyPrivacy filtering from bundled rules; no filter-list downloads or anonymity protection."
     : "Bundled content-filter rules could not be loaded. Browsing is unprotected.";
+  const siteFiltering = byId("site-filtering");
+  siteFiltering.disabled = !state.protectionEnabled || !state.activeHostname;
+  siteFiltering.textContent = !state.protectionEnabled
+    ? "Filters n/a"
+    : !state.activeHostname ? "No site" : state.siteFilteringPaused ? "Filters off" : "Filters on";
+  siteFiltering.setAttribute("aria-label", !state.protectionEnabled
+    ? "Content filtering is unavailable"
+    : !state.activeHostname ? "No website selected for filtering control"
+      : `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering on ${state.activeHostname}`);
+  siteFiltering.title = !state.protectionEnabled
+    ? "Bundled filter rules are unavailable; browsing is unprotected."
+    : state.activeHostname
+      ? `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering for ${state.activeHostname} in this workspace. The page reloads when changed.`
+      : "Navigate to a website to control filtering for that hostname.";
+  siteFiltering.classList.toggle("paused", state.siteFilteringPaused);
   const workspaces = byId("workspaces");
   workspaces.replaceChildren();
   for (const workspace of state.workspaces) {
@@ -69,6 +84,7 @@ byId("address-form").addEventListener("submit", event => {
 byId("back").addEventListener("click", () => window.browserAPI.back());
 byId("forward").addEventListener("click", () => window.browserAPI.forward());
 byId("reload").addEventListener("click", () => window.browserAPI.reload());
+byId("site-filtering").addEventListener("click", () => window.browserAPI.toggleSiteFiltering());
 byId("add-workspace").addEventListener("click", async () => {
   const name = window.prompt("Name this workspace (up to 32 characters):");
   if (name) await window.browserAPI.addWorkspace(name);

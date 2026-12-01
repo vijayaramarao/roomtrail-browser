@@ -20,12 +20,15 @@ function loadBlocker() {
 function loadWorkspaces() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
-    const valid = Array.isArray(parsed) ? parsed.filter(w => typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string") : [];
+    const valid = Array.isArray(parsed) ? parsed.filter(w => typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string").map(w => ({
+      ...w,
+      unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : []
+    })) : [];
     if (valid.length) return valid;
   } catch {}
   const defaults = [
-    { id: newId(), name: "Workspace 1", partition: "persist:space_" + newId().replaceAll("-", "") },
-    { id: newId(), name: "Workspace 2", partition: "persist:space_" + newId().replaceAll("-", "") }
+    { id: newId(), name: "Workspace 1", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] },
+    { id: newId(), name: "Workspace 2", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] }
   ];
   saveWorkspaces(defaults);
   return defaults;
@@ -49,6 +52,10 @@ function normalizedURL(value) {
 function isWebURL(value) {
   try { const protocol = new URL(value).protocol; return protocol === "https:" || protocol === "http:"; }
   catch { return false; }
+}
+function hostnameOf(value) {
+  try { return isWebURL(value) ? new URL(value).hostname.toLowerCase().replace(/\.$/, "") : ""; }
+  catch { return ""; }
 }
 
 class BrowserApp {
@@ -78,6 +85,26 @@ class BrowserApp {
   activeWorkspace() { return this.workspaces.find(w => w.id === this.activeWorkspaceId); }
   visibleTabs() { return this.tabs.filter(t => t.workspaceId === this.activeWorkspaceId); }
   activeTab() { return this.tabs.find(t => t.id === this.activeTabId); }
+  isSiteFilteringPaused(contentsId, fallbackUrl = "") {
+    const tab = this.tabs.find(item => item.view.webContents.id === contentsId);
+    if (!tab) return false;
+    const workspace = this.workspaces.find(item => item.id === tab.workspaceId);
+    const site = hostnameOf(tab.view.webContents.getURL()) || hostnameOf(fallbackUrl);
+    return Boolean(site && workspace?.unprotectedSites.includes(site));
+  }
+  toggleSiteFiltering() {
+    const tab = this.activeTab();
+    const workspace = this.activeWorkspace();
+    const site = hostnameOf(tab?.view.webContents.getURL());
+    if (!tab || !workspace || !site || !blocker) return;
+    const paused = workspace.unprotectedSites.includes(site);
+    workspace.unprotectedSites = paused
+      ? workspace.unprotectedSites.filter(host => host !== site)
+      : [...workspace.unprotectedSites, site];
+    saveWorkspaces(this.workspaces);
+    this.sendState();
+    tab.view.webContents.reload();
+  }
   state() {
     const active = this.activeTab();
     return {
@@ -94,7 +121,9 @@ class BrowserApp {
       })),
       activeUrl: active && active.view.webContents.getURL() !== HOME_URL ? active.view.webContents.getURL() : "",
       activeTitle: active?.view.webContents.getTitle() || "",
-      protectionEnabled: Boolean(blocker)
+      activeHostname: hostnameOf(active?.view.webContents.getURL()),
+      protectionEnabled: Boolean(blocker),
+      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(active.view.webContents.getURL())))
     };
   }
   sendState() {
@@ -167,7 +196,7 @@ class BrowserApp {
   async addWorkspace(name) {
     const clean = String(name || "").trim().slice(0, 32);
     if (!clean || this.workspaces.length >= 8) return;
-    const workspace = { id: newId(), name: clean, partition: "persist:space_" + newId().replaceAll("-", "") };
+    const workspace = { id: newId(), name: clean, partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] };
     this.workspaces.push(workspace);
     saveWorkspaces(this.workspaces);
     this.activeWorkspaceId = workspace.id;
@@ -217,6 +246,26 @@ class BrowserApp {
 
 let browserApp = null;
 let blocker = null;
+
+function installSiteFilteringOverrides() {
+  if (!blocker) return;
+  const onBeforeRequest = blocker.onBeforeRequest.bind(blocker);
+  blocker.onBeforeRequest = (details, callback) => {
+    if (browserApp?.isSiteFilteringPaused(details.webContentsId ?? details.webContents?.id, details.url)) return callback({});
+    onBeforeRequest(details, callback);
+  };
+  const onHeadersReceived = blocker.onHeadersReceived.bind(blocker);
+  blocker.onHeadersReceived = (details, callback) => {
+    if (browserApp?.isSiteFilteringPaused(details.webContentsId ?? details.webContents?.id, details.url)) return callback({});
+    onHeadersReceived(details, callback);
+  };
+  const onInjectCosmeticFilters = blocker.onInjectCosmeticFilters.bind(blocker);
+  blocker.onInjectCosmeticFilters = (event, url, message) => {
+    if (browserApp?.isSiteFilteringPaused(event.sender.id, url)) return Promise.resolve();
+    return onInjectCosmeticFilters(event, url, message);
+  };
+}
+
 function fromToolbar(event) {
   return browserApp && event.sender === browserApp.toolbar.webContents && event.senderFrame === event.sender.mainFrame;
 }
@@ -243,10 +292,11 @@ function registerIPC() {
     const t = browserApp.activeTab(); if (t?.view.webContents.navigationHistory.canGoForward()) t.view.webContents.navigationHistory.goForward();
   });
   ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.activeTab()?.view.webContents.reload());
+  ipcMain.handle("browser:toggle-site-filtering", event => fromToolbar(event) && browserApp.toggleSiteFiltering());
   ipcMain.handle("browser:end-workspace", event => fromToolbar(event) && browserApp.endWorkspace());
 }
 app.whenReady().then(() => {
-  try { blocker = loadBlocker(); }
+  try { blocker = loadBlocker(); installSiteFilteringOverrides(); }
   catch (error) { console.error("Roomtrail content filtering could not be initialized:", error.message); }
   registerIPC();
   browserApp = new BrowserApp();

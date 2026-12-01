@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("browserAPI", {
   back: () => ipcRenderer.invoke("browser:back"),
   forward: () => ipcRenderer.invoke("browser:forward"),
   reload: () => ipcRenderer.invoke("browser:reload"),
+  toggleSiteFiltering: () => ipcRenderer.invoke("browser:toggle-site-filtering"),
   endWorkspace: () => ipcRenderer.invoke("browser:end-workspace"),
   onFocusAddress: callback => ipcRenderer.on("browser:focus-address", callback),
   onState: callback => {

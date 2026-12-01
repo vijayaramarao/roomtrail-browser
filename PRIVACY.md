@@ -7,13 +7,14 @@ These notes describe the current early build and must be updated whenever behavi
 - No analytics, advertising SDK, app telemetry, user account, sync service, or payment system is currently included. The bundled content-filter engine runs locally.
 - Opening a new tab does not contact a search provider or website.
 - Workspace configuration is stored locally in the Electron user-data directory. Browser cookies and site storage are held in separate local Chromium partitions for each workspace.
-- The “Clear space” action clears site storage and cache for the selected workspace; it does not delete the workspace configuration.
+- The “Clear space” action clears site storage and cache for the selected workspace; it does not delete the workspace configuration. Per-site filter exceptions are stored in that local workspace configuration and can be removed by resuming filtering on the site.
 - Website permission requests are denied by default.
 
 ## Network requests you initiate
 
 - Address-bar searches are sent directly to DuckDuckGo. The search provider receives the query and normal network metadata such as the connecting IP address. Roomtrail does not proxy or store the query.
 - Roomtrail applies bundled EasyList and EasyPrivacy network and cosmetic rules locally. This best-effort filtering can miss trackers or break site features; it does not make browsing anonymous. Websites you visit still receive ordinary connection metadata and may use first-party tracking.
+- You can pause/resume filtering for the current exact hostname in the current workspace. Changing this setting reloads the page; the exception is saved locally and is not sent anywhere. Subdomains are separate entries.
 - Filter rules are a frozen snapshot (EasyList version 202612011816, upstream commit `034fb9cffccab4979c8ff818fc7cdccbe919b159`, upstream last modified 01 Dec 2026 18:16 UTC). Roomtrail does not download filter lists or send browsing data to a filter provider. Rule updates arrive only in a reviewed app/source release; old releases become stale.
 
 ## Future changes
