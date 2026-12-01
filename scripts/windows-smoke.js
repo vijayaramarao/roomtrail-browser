@@ -125,7 +125,7 @@ const diagnostics = [];
   const legalTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail — About and legal notices") || null;
+    return (await response.json()).find(item => item.type === "page" && item.title.toLowerCase().includes("legal notices")) || null;
   }, "the packaged legal notice window", app);
   legalCdp = await cdpFor(legalTarget);
   const legalText = await waitFor(async () => {
