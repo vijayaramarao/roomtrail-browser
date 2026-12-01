@@ -6,3 +6,5 @@
 .notice[data-kind=error]{color:var(--red);border-color:#754c3d}
 
 .legal-button{border:1px solid #30352c;background:transparent;color:#b9c0b0;border-radius:5px;padding:4px 8px;font:9px system-ui,sans-serif;cursor:pointer;white-space:nowrap}.legal-button:hover{border-color:var(--lime);color:var(--lime)}
+
+.restore-control{display:flex;align-items:center;gap:4px;color:#aeb4a6;font-size:9px;white-space:nowrap}.restore-control input{accent-color:#d5fb70}

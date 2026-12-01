@@ -6,8 +6,8 @@ These notes describe the current early build and must be updated whenever behavi
 
 - No analytics, advertising SDK, app telemetry, user account, sync service, or payment system is currently included. The bundled content-filter engine runs locally.
 - Opening a new tab does not contact a search provider or website.
-- Workspace configuration is stored locally in the Electron user-data directory. Browser cookies and site storage are held in separate local Chromium partitions for each workspace.
-- The “Clear space” action clears site storage and cache for the selected workspace; it does not delete the workspace configuration. Per-site filter exceptions are stored in that local workspace configuration and can be removed by resuming filtering on the site.
+- Workspace configuration is stored locally in the Electron user-data directory. Browser cookies and site storage are held in separate local Chromium partitions for each workspace. Tab restoration is off by default and must be enabled separately in each workspace. When enabled, up to 50 HTTP(S) tab addresses are saved on-device in that configuration and restored when the app starts. Username/password credentials and URL fragments are removed before saving; query strings are retained and may contain sensitive information. No tab addresses are synced or sent by Roomtrail. Turning restoration off deletes that workspace’s saved addresses; “Clear space” also deletes them.
+- The “Clear space” action clears site storage, cache, and saved tab addresses for the selected workspace; it does not delete the workspace configuration. Per-site filter exceptions are stored in that local workspace configuration and can be removed by resuming filtering on the site.
 - Website permission requests are denied by default.
 - Downloads initiated by a page use a native save dialog with a suggested filename; the user chooses the destination or cancels. Saved files live outside Roomtrail workspaces and are not deleted by “Clear space.”
 

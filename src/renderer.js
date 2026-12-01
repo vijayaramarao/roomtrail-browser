@@ -83,6 +83,9 @@ function render(state) {
   tabs.append(add);
 
   if (document.activeElement !== address) address.value = state.activeUrl || "";
+  const restoreTabs = byId("restore-tabs");
+  restoreTabs.checked = Boolean(state.workspaces.find(w => w.id === state.activeWorkspaceId)?.restoreTabs);
+  restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials and fragments are removed; query parameters are retained and may be sensitive.";
   byId("back").disabled = !state.tabs.find(t => t.active)?.canGoBack;
   byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
   document.title = state.activeTitle ? state.activeTitle + " — Roomtrail" : "Roomtrail";
@@ -104,10 +107,11 @@ byId("add-workspace").addEventListener("click", async () => {
   const name = window.prompt("Name this workspace (up to 32 characters):");
   if (name) await window.browserAPI.addWorkspace(name);
 });
+byId("restore-tabs").addEventListener("change", event => window.browserAPI.setRestoreTabs(event.target.checked));
 byId("end-workspace").addEventListener("click", async () => {
   const workspace = latest?.workspaces.find(w => w.id === latest.activeWorkspaceId);
   if (!workspace) return;
-  const confirmed = window.confirm("Clear cookies, cache, and site storage for “" + workspace.name + "”? This signs sites out in this workspace. Other workspaces are not affected.");
+  const confirmed = window.confirm("Clear cookies, cache, site storage, and saved tab addresses for “" + workspace.name + "”? This signs sites out in this workspace. Other workspaces are not affected.");
   if (confirmed) await window.browserAPI.endWorkspace();
 });
 document.addEventListener("keydown", event => {

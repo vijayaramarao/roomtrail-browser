@@ -11,6 +11,25 @@ const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
+const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
+const ghosteryIPCHandlersRegistered = new Set();
+
+function enableBlockingInSession(blocker, ses) {
+  if (!blocker || blocker.isBlockingEnabled(ses)) return;
+  // Ghostery installs process-global IPC handlers from every BlockingContext,
+  // while Electron permits only one handler per channel. Contexts share this
+  // blocker, so keep the first handler for each Ghostery channel and let later
+  // contexts finish installing their per-session request hooks and preloads.
+  const originalHandle = ipcMain.handle;
+  ipcMain.handle = function (channel, listener) {
+    if (channel.startsWith(GHOSTERY_IPC_PREFIX) && ghosteryIPCHandlersRegistered.has(channel)) return this;
+    const result = originalHandle.call(this, channel, listener);
+    if (channel.startsWith(GHOSTERY_IPC_PREFIX)) ghosteryIPCHandlersRegistered.add(channel);
+    return result;
+  };
+  try { blocker.enableBlockingInSession(ses); }
+  finally { ipcMain.handle = originalHandle; }
+}
 
 function loadBlocker() {
   const lists = ["easylist.txt", "easyprivacy.txt"].map(name =>
@@ -22,27 +41,41 @@ function loadBlocker() {
 function loadWorkspaces() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
-    const valid = Array.isArray(parsed) ? parsed.filter(w => typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string").map(w => ({
+    const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
+    const valid = Array.isArray(list) ? list.filter(w => typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string").map(w => ({
       ...w,
-      unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : []
+      unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
+      restoreTabs: w.restoreTabs === true,
+      savedTabs: w.restoreTabs === true && Array.isArray(w.savedTabs) ? w.savedTabs.map(sanitizeSavedURL).filter(Boolean).slice(0, 50) : [],
+      selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
     })) : [];
-    if (valid.length) return valid;
+    if (valid.length) return { workspaces: valid, activeWorkspaceId: !Array.isArray(parsed) && valid.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : valid[0].id };
   } catch {}
   const defaults = [
     { id: newId(), name: "Workspace 1", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] },
     { id: newId(), name: "Workspace 2", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] }
   ];
-  saveWorkspaces(defaults);
-  return defaults;
+  saveWorkspaces(defaults, defaults[0].id);
+  return { workspaces: defaults, activeWorkspaceId: defaults[0].id };
 }
-function saveWorkspaces(list) {
+function sanitizeSavedURL(value) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    url.username = ""; url.password = ""; url.hash = "";
+    return url.href;
+  } catch { return ""; }
+}
+function saveWorkspaces(list, activeWorkspaceId) {
   fs.mkdirSync(path.dirname(dataFile()), { recursive: true });
-  fs.writeFileSync(dataFile(), JSON.stringify(list, null, 2), { mode: 0o600 });
+  fs.writeFileSync(dataFile(), JSON.stringify({ activeWorkspaceId, workspaces: list }, null, 2), { mode: 0o600 });
 }
 class BrowserApp {
   constructor() {
-    this.workspaces = loadWorkspaces();
-    this.activeWorkspaceId = this.workspaces[0].id;
+    const stored = loadWorkspaces();
+    this.workspaces = stored.workspaces;
+    this.activeWorkspaceId = stored.activeWorkspaceId;
     this.tabs = [];
     this.activeTabId = null;
     this.downloadSessions = new Set();
@@ -62,12 +95,44 @@ class BrowserApp {
     this.toolbar.webContents.loadFile(path.join(__dirname, "index.html")).then(() => this.window.show());
     this.window.on("resize", () => this.layout());
     this.window.on("closed", () => { this.dispose(); if (browserApp === this) browserApp = null; });
-    this.createTab(HOME_URL);
+    this.restoreWorkspace(this.activeWorkspace());
     this.layout();
   }
   activeWorkspace() { return this.workspaces.find(w => w.id === this.activeWorkspaceId); }
   visibleTabs() { return this.tabs.filter(t => t.workspaceId === this.activeWorkspaceId); }
   activeTab() { return this.tabs.find(t => t.id === this.activeTabId); }
+  saveState() {
+    for (const workspace of this.workspaces) {
+      if (!workspace.restoreTabs) { workspace.savedTabs = []; workspace.selectedTab = 0; continue; }
+      const tabs = this.tabs.filter(tab => tab.workspaceId === workspace.id);
+      workspace.savedTabs = tabs.map(tab => sanitizeSavedURL(tab.view.webContents.getURL()) || sanitizeSavedURL(tab.pendingUrl)).filter(Boolean).slice(0, 50);
+      const selected = tabs.findIndex(tab => tab.id === (workspace.id === this.activeWorkspaceId ? this.activeTabId : workspace.lastActiveTabId));
+      workspace.selectedTab = selected >= 0 ? selected : Math.min(workspace.selectedTab || 0, Math.max(0, tabs.length - 1));
+    }
+    saveWorkspaces(this.workspaces, this.activeWorkspaceId);
+  }
+  async restoreWorkspace(workspace) {
+    const urls = workspace.restoreTabs ? workspace.savedTabs : [];
+    const selected = Math.min(workspace.selectedTab || 0, Math.max(0, urls.length - 1));
+    if (!urls.length) { await this.createTab(HOME_URL); return; }
+    for (let i = 0; i < urls.length; i++) await this.createTab(i === selected ? urls[i] : HOME_URL, { activate: i === selected, pendingUrl: i === selected ? "" : urls[i] });
+  }
+  async selectTab(tab) {
+    if (!tab) return;
+    this.activeTabId = tab.id;
+    this.activeWorkspace().lastActiveTabId = tab.id;
+    if (tab.pendingUrl) { const url = tab.pendingUrl; tab.pendingUrl = ""; try { await tab.view.webContents.loadURL(url); } catch {} }
+    if (this.activeWorkspace().restoreTabs) this.saveState();
+  }
+  setRestoreTabs(enabled) {
+    const workspace = this.activeWorkspace();
+    if (!workspace) return;
+    workspace.restoreTabs = enabled === true;
+    if (!workspace.restoreTabs) { workspace.savedTabs = []; workspace.selectedTab = 0; }
+    else this.saveState();
+    saveWorkspaces(this.workspaces, this.activeWorkspaceId);
+    this.sendState();
+  }
   isSiteFilteringPaused(contentsId, fallbackUrl = "") {
     const tab = this.tabs.find(item => item.view.webContents.id === contentsId);
     if (!tab) return false;
@@ -159,7 +224,7 @@ class BrowserApp {
   state() {
     const active = this.activeTab();
     return {
-      workspaces: this.workspaces.map(({ id, name }) => ({ id, name })),
+      workspaces: this.workspaces.map(({ id, name, restoreTabs }) => ({ id, name, restoreTabs: restoreTabs === true })),
       activeWorkspaceId: this.activeWorkspaceId,
       tabs: this.visibleTabs().map(t => ({
         id: t.id,
@@ -194,7 +259,7 @@ class BrowserApp {
         : { x: 0, y: TOOLBAR_HEIGHT, width: 0, height: 0 });
     }
   }
-  async createTab(target = HOME_URL) {
+  async createTab(target = HOME_URL, { activate = true, pendingUrl = "" } = {}) {
     const workspace = this.activeWorkspace();
     const view = new WebContentsView({
       webPreferences: {
@@ -203,7 +268,7 @@ class BrowserApp {
         webviewTag: false, allowRunningInsecureContent: false
       }
     });
-    const tab = { id: newId(), workspaceId: workspace.id, view, error: "" };
+    const tab = { id: newId(), workspaceId: workspace.id, view, error: "", pendingUrl };
     this.tabs.push(tab);
     this.window.contentView.addChildView(view);
     view.webContents.setWindowOpenHandler(({ url }) => {
@@ -236,10 +301,13 @@ class BrowserApp {
       this.sendState();
     });
     for (const event of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
-      view.webContents.on(event, () => this.sendState());
+      view.webContents.on(event, () => {
+        if (workspace.restoreTabs && (event === "did-navigate" || event === "did-navigate-in-page")) this.saveState();
+        this.sendState();
+      });
     }
     const ses = session.fromPartition(workspace.partition);
-    if (blocker && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
+    enableBlockingInSession(blocker, ses);
     if (!this.downloadSessions.has(ses)) {
       this.downloadSessions.add(ses);
       ses.on("will-download", (_event, item) => {
@@ -253,12 +321,13 @@ class BrowserApp {
     }
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
-    this.activeTabId = tab.id;
+    if (activate) { this.activeTabId = tab.id; workspace.lastActiveTabId = tab.id; }
     this.layout();
     const destination = normalizedURL(target);
-    if (destination && destination !== HOME_URL) {
+    if (activate && destination && destination !== HOME_URL) {
       try { await view.webContents.loadURL(destination); } catch {}
     }
+    if (workspace.restoreTabs) this.saveState();
     this.sendState();
     return tab;
   }
@@ -272,20 +341,25 @@ class BrowserApp {
   async addWorkspace(name) {
     const clean = String(name || "").trim().slice(0, 32);
     if (!clean || this.workspaces.length >= 8) return;
-    const workspace = { id: newId(), name: clean, partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] };
+    const workspace = { id: newId(), name: clean, partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [], restoreTabs: false, savedTabs: [], selectedTab: 0 };
     this.workspaces.push(workspace);
-    saveWorkspaces(this.workspaces);
     this.activeWorkspaceId = workspace.id;
+    saveWorkspaces(this.workspaces, this.activeWorkspaceId);
     await this.createTab(HOME_URL);
     this.sendState();
   }
   async switchWorkspace(id) {
     if (!this.workspaces.some(w => w.id === id)) return;
+    const previous = this.activeWorkspace();
+    if (previous) previous.lastActiveTabId = this.activeTabId;
     this.activeWorkspaceId = id;
     const tabs = this.visibleTabs();
-    if (tabs.length) this.activeTabId = tabs[0].id;
-    else await this.createTab(HOME_URL);
+    if (tabs.length) {
+      const selected = tabs.find(t => t.id === this.activeWorkspace().lastActiveTabId) || tabs[0];
+      await this.selectTab(selected);
+    } else await this.restoreWorkspace(this.activeWorkspace());
     this.layout();
+    this.saveState();
     this.sendState();
   }
   async closeTab(id = this.activeTabId) {
@@ -297,7 +371,9 @@ class BrowserApp {
     const rest = this.visibleTabs();
     if (!rest.length) await this.createTab(HOME_URL);
     else if (this.activeTabId === id) this.activeTabId = rest[Math.min(i, rest.length - 1)].id;
+    this.activeWorkspace().lastActiveTabId = this.activeTabId;
     this.layout();
+    if (this.activeWorkspace().restoreTabs) this.saveState();
     this.sendState();
   }
   async endWorkspace() {
@@ -311,10 +387,14 @@ class BrowserApp {
     const ses = session.fromPartition(workspace.partition);
     await ses.clearStorageData();
     await ses.clearCache();
+    workspace.savedTabs = [];
+    workspace.selectedTab = 0;
     await this.createTab(HOME_URL);
+    this.saveState();
     this.sendState();
   }
   dispose() {
+    this.saveState();
     for (const tab of this.tabs) if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     this.tabs = [];
   }
@@ -359,9 +439,10 @@ function registerIPC() {
     await browserApp.createTab(value || HOME_URL);
   });
   ipcMain.handle("browser:close-tab", (event, id) => fromToolbar(event) && browserApp.closeTab(id));
-  ipcMain.handle("browser:activate-tab", (event, id) => {
+  ipcMain.handle("browser:activate-tab", async (event, id) => {
     if (!fromToolbar(event) || !browserApp.visibleTabs().some(t => t.id === id)) return;
-    browserApp.activeTabId = id; browserApp.layout(); browserApp.sendState();
+    await browserApp.selectTab(browserApp.tabs.find(t => t.id === id));
+    browserApp.layout(); browserApp.sendState();
   });
   ipcMain.handle("browser:workspace", (event, id) => fromToolbar(event) && browserApp.switchWorkspace(id));
   ipcMain.handle("browser:add-workspace", (event, name) => fromToolbar(event) && browserApp.addWorkspace(name));
@@ -376,6 +457,7 @@ function registerIPC() {
   ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.activeTab()?.view.webContents.reload());
   ipcMain.handle("browser:toggle-site-filtering", event => fromToolbar(event) && browserApp.toggleSiteFiltering());
   ipcMain.handle("browser:end-workspace", event => fromToolbar(event) && browserApp.endWorkspace());
+  ipcMain.handle("browser:restore-tabs", (event, enabled) => fromToolbar(event) && browserApp.setRestoreTabs(enabled));
 }
 app.whenReady().then(() => {
   try { blocker = loadBlocker(); installSiteFilteringOverrides(); }
@@ -383,6 +465,7 @@ app.whenReady().then(() => {
   registerIPC();
   browserApp = new BrowserApp();
 });
+app.on("before-quit", () => browserApp?.saveState());
 app.on("activate", () => { if (!browserApp) browserApp = new BrowserApp(); });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 
