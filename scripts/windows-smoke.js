@@ -54,7 +54,7 @@ async function cdpFor(target) {
   socket.addEventListener("message", event => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
-    if (!message.id) { if (["Network.loadingFailed", "Network.responseReceived"].includes(message.method)) events.push(message); return; }
+    if (!message.id) { if (["Network.loadingFailed", "Network.responseReceived", "Network.requestWillBeSent"].includes(message.method)) events.push(message); return; }
     if (!pending.has(message.id)) return;
     const { resolve, reject } = pending.get(message.id);
     pending.delete(message.id);
@@ -93,6 +93,7 @@ async function metrics() {
 
 let app;
 let cdp;
+let pageCdp;
 const diagnostics = [];
 (async () => {
   await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
@@ -113,12 +114,18 @@ const diagnostics = [];
     return targets.find(item => item.type === "page" && item.title === "Roomtrail") || null;
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
-  await cdp.command("Network.enable");
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
 
   const pageUrl = `http://publisher.example:${server.address().port}/`;
   assert.equal(await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`), true);
   await waitFor(async () => (await metrics()).pages >= 1, "the local test page", app);
+  const pageTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url.startsWith(pageUrl)) || null;
+  }, "the local page DevTools target", app);
+  pageCdp = await cdpFor(pageTarget);
+  await pageCdp.command("Network.enable");
   await delay(500);
   assert.equal((await metrics()).trackers, 0, "EasyPrivacy should block the tracker on the protected hostname");
   let state = await cdp.evaluate("window.browserAPI.state()");
@@ -153,10 +160,11 @@ const diagnostics = [];
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
-  if (cdp?.events.length) process.stderr.write(`CDP network events: ${JSON.stringify(cdp.events)}\n`);
+  if (pageCdp?.events.length) process.stderr.write(`Page network events: ${JSON.stringify(pageCdp.events)}\n`);
   process.exitCode = 1;
 }).finally(() => {
   cdp?.close();
+  pageCdp?.close();
   server.close();
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
