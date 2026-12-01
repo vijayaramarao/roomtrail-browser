@@ -1,0 +1,52 @@
+{
+  "name": "quiet-browser-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A standalone desktop browser prototype organized around separate workspaces.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js",
+    "dist:win": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.quietbrowser.prototype",
+    "productName": "Quiet Browser Prototype",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Quiet-Browser-Prototype-${version}-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "overrides": {
+    "@electron/universal": {
+      "minimatch": "11.0.10"
+    },
+    "app-builder-lib": {
+      "minimatch": "11.0.10"
+    }
+  }
+}

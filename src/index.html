@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11130f">
+  <title>Quiet Browser — Prototype</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="renderer.js"></script>
+</head>
+<body>
+  <header class="chrome">
+    <div class="workspace-row">
+      <div class="brand"><span class="brand-mark">q</span><span>QUIET <b>PROTOTYPE</b></span></div>
+      <div id="workspaces" class="workspace-list" role="tablist" aria-label="Workspaces"></div>
+      <button id="add-workspace" class="icon-button add-workspace" title="Add a workspace" aria-label="Add a workspace">＋</button>
+      <span class="privacy-note"><i></i> Permissions off</span>
+    </div>
+    <div class="nav-row">
+      <button id="back" class="nav-button" title="Back" aria-label="Back">‹</button>
+      <button id="forward" class="nav-button" title="Forward" aria-label="Forward">›</button>
+      <button id="reload" class="nav-button" title="Reload" aria-label="Reload">↻</button>
+      <form id="address-form" class="address-wrap">
+        <span class="lock" aria-hidden="true">◇</span>
+        <input id="address" aria-label="Address or search" placeholder="Search or enter address" spellcheck="false" autocomplete="off">
+        <button class="go-button" type="submit">Go</button>
+      </form>
+      <button id="end-workspace" class="end-button" title="Clear this workspace's browsing data">Clear space</button>
+    </div>
+    <div id="tabs" class="tab-row" role="tablist" aria-label="Tabs"></div>
+  </header>
+  <div id="notice" class="notice" role="status" aria-live="polite">Prototype · site permissions are denied by default</div>
+</body>
+</html>
+

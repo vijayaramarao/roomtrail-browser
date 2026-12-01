@@ -1,0 +1,84 @@
+const byId = id => document.getElementById(id);
+const address = byId("address");
+let latest = null;
+
+function makeButton(className, text, label) {
+  const button = document.createElement("button");
+  button.className = className;
+  button.type = "button";
+  button.textContent = text;
+  if (label) button.setAttribute("aria-label", label);
+  return button;
+}
+function render(state) {
+  if (!state) return;
+  latest = state;
+  const workspaces = byId("workspaces");
+  workspaces.replaceChildren();
+  for (const workspace of state.workspaces) {
+    const button = makeButton("workspace-chip" + (workspace.id === state.activeWorkspaceId ? " active" : ""), workspace.name);
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(workspace.id === state.activeWorkspaceId));
+    button.title = workspace.name;
+    button.addEventListener("click", () => window.browserAPI.selectWorkspace(workspace.id));
+    workspaces.append(button);
+  }
+
+  const tabs = byId("tabs");
+  tabs.replaceChildren();
+  for (const tab of state.tabs) {
+    const button = makeButton("tab" + (tab.active ? " active" : ""), "");
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(tab.active));
+    button.title = tab.url || tab.title;
+    const title = document.createElement("span");
+    title.className = "tab-title";
+    title.textContent = (tab.loading ? "◌ " : "") + tab.title;
+    button.append(title);
+    const close = makeButton("tab-close", "×", "Close tab");
+    close.addEventListener("click", event => {
+      event.stopPropagation();
+      window.browserAPI.closeTab(tab.id);
+    });
+    button.append(close);
+    button.addEventListener("click", () => window.browserAPI.activateTab(tab.id));
+    tabs.append(button);
+  }
+  const add = makeButton("new-tab", "+", "New tab");
+  add.addEventListener("click", () => window.browserAPI.newTab());
+  tabs.append(add);
+
+  if (document.activeElement !== address) address.value = state.activeUrl || "";
+  byId("back").disabled = !state.tabs.find(t => t.active)?.canGoBack;
+  byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
+  document.title = state.activeTitle ? state.activeTitle + " — Quiet Browser" : "Quiet Browser — Prototype";
+}
+byId("address-form").addEventListener("submit", event => {
+  event.preventDefault();
+  window.browserAPI.navigate(address.value);
+  address.blur();
+});
+byId("back").addEventListener("click", () => window.browserAPI.back());
+byId("forward").addEventListener("click", () => window.browserAPI.forward());
+byId("reload").addEventListener("click", () => window.browserAPI.reload());
+byId("add-workspace").addEventListener("click", async () => {
+  const name = window.prompt("Name this workspace (up to 32 characters):");
+  if (name) await window.browserAPI.addWorkspace(name);
+});
+byId("end-workspace").addEventListener("click", async () => {
+  const workspace = latest?.workspaces.find(w => w.id === latest.activeWorkspaceId);
+  if (!workspace) return;
+  const confirmed = window.confirm("Clear cookies, cache, and site storage for “" + workspace.name + "”? This signs sites out in this workspace. Other workspaces are not affected.");
+  if (confirmed) await window.browserAPI.endWorkspace();
+});
+document.addEventListener("keydown", event => {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  const key = event.key.toLowerCase();
+  if (key === "l") { event.preventDefault(); address.focus(); address.select(); }
+  else if (key === "t") { event.preventDefault(); window.browserAPI.newTab(); }
+  else if (key === "w") { event.preventDefault(); const active=latest?.tabs.find(t=>t.active); if(active) window.browserAPI.closeTab(active.id); }
+});
+window.browserAPI.onState(render);
+window.browserAPI.onFocusAddress(() => { address.focus(); address.select(); });
+window.browserAPI.state().then(render);
+

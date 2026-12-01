@@ -1,0 +1,22 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("browserAPI", {
+  state: () => ipcRenderer.invoke("browser:state"),
+  navigate: value => ipcRenderer.invoke("browser:navigate", value),
+  newTab: value => ipcRenderer.invoke("browser:new-tab", value),
+  closeTab: id => ipcRenderer.invoke("browser:close-tab", id),
+  activateTab: id => ipcRenderer.invoke("browser:activate-tab", id),
+  selectWorkspace: id => ipcRenderer.invoke("browser:workspace", id),
+  addWorkspace: name => ipcRenderer.invoke("browser:add-workspace", name),
+  back: () => ipcRenderer.invoke("browser:back"),
+  forward: () => ipcRenderer.invoke("browser:forward"),
+  reload: () => ipcRenderer.invoke("browser:reload"),
+  endWorkspace: () => ipcRenderer.invoke("browser:end-workspace"),
+  onFocusAddress: callback => ipcRenderer.on("browser:focus-address", callback),
+  onState: callback => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on("browser:state", listener);
+    return () => ipcRenderer.removeListener("browser:state", listener);
+  }
+});
+
