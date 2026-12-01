@@ -50,10 +50,12 @@ async function cdpFor(target) {
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   const pending = new Map();
   let nextId = 1;
+  const events = [];
   socket.addEventListener("message", event => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
-    if (!message.id || !pending.has(message.id)) return;
+    if (!message.id) { if (["Network.loadingFailed", "Network.responseReceived"].includes(message.method)) events.push(message); return; }
+    if (!pending.has(message.id)) return;
     const { resolve, reject } = pending.get(message.id);
     pending.delete(message.id);
     if (message.error) reject(new Error(message.error.message));
@@ -64,6 +66,13 @@ async function cdpFor(target) {
     socket.addEventListener("error", reject, { once: true });
   });
   return {
+    events,
+    command(method, params = {}) {
+      const id = nextId++;
+      const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+      socket.send(JSON.stringify({ id, method, params }));
+      return result;
+    },
     evaluate(expression) {
       const id = nextId++;
       const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
@@ -104,6 +113,7 @@ const diagnostics = [];
     return targets.find(item => item.type === "page" && item.title === "Roomtrail") || null;
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
+  await cdp.command("Network.enable");
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
 
   const pageUrl = `http://publisher.example:${server.address().port}/`;
@@ -143,6 +153,7 @@ const diagnostics = [];
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
+  if (cdp?.events.length) process.stderr.write(`CDP network events: ${JSON.stringify(cdp.events)}\n`);
   process.exitCode = 1;
 }).finally(() => {
   cdp?.close();
