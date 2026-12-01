@@ -87,11 +87,14 @@ let cdp;
 (async () => {
   await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
   const debugPort = await freePort();
+  const diagnostics = [];
   app = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
+    "--roomtrail-filter-debug",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server"
-  ], { stdio: "ignore", windowsHide: true });
+  ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
   app.once("error", error => { throw error; });
 
   const target = await waitFor(async () => {
@@ -139,6 +142,7 @@ let cdp;
   process.stdout.write("Windows integration passed: packaged UI starts; local tracker is blocked, allowed only while paused, blocked again on resume, and workspace exceptions remain isolated.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
+  if (diagnostics.length) process.stderr.write(diagnostics.join(""));
   process.exitCode = 1;
 }).finally(() => {
   cdp?.close();

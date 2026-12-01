@@ -234,7 +234,12 @@ function installSiteFilteringOverrides() {
   if (!blocker) return;
   const onBeforeRequest = blocker.onBeforeRequest.bind(blocker);
   blocker.onBeforeRequest = (details, callback) => {
-    if (browserApp?.isSiteFilteringPaused(details.webContentsId ?? details.webContents?.id, details.url)) return callback({});
+    const contentsId = details.webContentsId ?? details.webContents?.id;
+    const paused = browserApp?.isSiteFilteringPaused(contentsId, details.url) || false;
+    if (app.commandLine.hasSwitch("roomtrail-filter-debug")) {
+      console.log(`[roomtrail-filter-check] request=${details.resourceType} host=${hostnameOf(details.url)} source=${hostnameOf(details.referrer)} contents=${contentsId ?? "none"} paused=${paused}`);
+    }
+    if (paused) return callback({});
     onBeforeRequest(details, callback);
   };
   const onHeadersReceived = blocker.onHeadersReceived.bind(blocker);
