@@ -103,6 +103,7 @@ class BrowserApp {
     this.activeTabId = tab.id;
     this.activeWorkspace().lastActiveTabId = tab.id;
     if (tab.pendingUrl) { const url = tab.pendingUrl; tab.pendingUrl = ""; try { await tab.view.webContents.loadURL(url); } catch {} }
+    if (this.activeWorkspace().restoreTabs) this.saveState();
   }
   setRestoreTabs(enabled) {
     const workspace = this.activeWorkspace();
@@ -374,6 +375,7 @@ class BrowserApp {
     this.sendState();
   }
   dispose() {
+    this.saveState();
     for (const tab of this.tabs) if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     this.tabs = [];
   }
