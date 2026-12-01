@@ -27,7 +27,7 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 
 ## Windows build
 
-`npm run dist:win` builds an x64 NSIS installer into `release/`. It is unsigned and has not been verified on a clean Windows installation.
+`npm run dist:win` builds an x64 NSIS installer into `release/`. A maintainer can also run the manual **Windows build** workflow from GitHub Actions; it stores an unsigned artifact for 14 days. Neither path signs the installer or establishes release readiness; install/update/data-clearing behavior still needs verification on a clean Windows account.
 
 ## Contribute
 
