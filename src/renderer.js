@@ -13,6 +13,14 @@ function makeButton(className, text, label) {
 function render(state) {
   if (!state) return;
   latest = state;
+  const privacyNote = byId("privacy-note");
+  privacyNote.lastChild.textContent = state.protectionEnabled
+    ? " Tracker filtering on · no app telemetry"
+    : " Filtering unavailable · no app telemetry";
+  privacyNote.classList.toggle("unavailable", !state.protectionEnabled);
+  privacyNote.title = state.protectionEnabled
+    ? "Best-effort EasyList and EasyPrivacy filtering from bundled rules; no filter-list downloads or anonymity protection."
+    : "Bundled content-filter rules could not be loaded. Browsing is unprotected.";
   const workspaces = byId("workspaces");
   workspaces.replaceChildren();
   for (const workspace of state.workspaces) {

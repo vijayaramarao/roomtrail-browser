@@ -15,11 +15,11 @@ npm start
 
 It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, and website permissions denied by default. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
 
-**Use dummy data only.** Workspace partitions are not a hardened security boundary. Built-in ad/tracker blocking, secure updates, and a signed installer are not implemented yet.
+**Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
 
 ## Privacy status
 
-The current build contains no app analytics, telemetry, account, or sync service. New tabs open locally without loading a website. If you search from the address bar, the query goes directly to DuckDuckGo; websites you visit receive ordinary connection information. This build does not block website trackers. See [PRIVACY.md](PRIVACY.md) for the current data-flow notes.
+The current build contains no app analytics, telemetry, account, or sync service. New tabs open locally without loading a website. If you search from the address bar, the query goes directly to DuckDuckGo; websites you visit receive ordinary connection information. Bundled filter rules are applied locally, without filter-list downloads or browsing telemetry. This is not anonymity protection. See [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for data flow, rule snapshot, and licences.
 
 ## Product direction
 

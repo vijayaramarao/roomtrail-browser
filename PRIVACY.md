@@ -4,7 +4,7 @@ These notes describe the current early build and must be updated whenever behavi
 
 ## Roomtrail itself
 
-- No analytics, advertising SDK, app telemetry, user account, sync service, or payment system is currently included.
+- No analytics, advertising SDK, app telemetry, user account, sync service, or payment system is currently included. The bundled content-filter engine runs locally.
 - Opening a new tab does not contact a search provider or website.
 - Workspace configuration is stored locally in the Electron user-data directory. Browser cookies and site storage are held in separate local Chromium partitions for each workspace.
 - The “Clear space” action clears site storage and cache for the selected workspace; it does not delete the workspace configuration.
@@ -13,9 +13,9 @@ These notes describe the current early build and must be updated whenever behavi
 ## Network requests you initiate
 
 - Address-bar searches are sent directly to DuckDuckGo. The search provider receives the query and normal network metadata such as the connecting IP address. Roomtrail does not proxy or store the query.
-- Websites you visit receive normal connection metadata and can use their own tracking techniques. The current build has no ad/tracker blocker and does not make browsing anonymous.
-- No filter-list download or automatic update service is currently enabled.
+- Roomtrail applies bundled EasyList and EasyPrivacy network and cosmetic rules locally. This best-effort filtering can miss trackers or break site features; it does not make browsing anonymous. Websites you visit still receive ordinary connection metadata and may use first-party tracking.
+- Filter rules are a frozen snapshot (EasyList version 202612011816, upstream commit `034fb9cffccab4979c8ff818fc7cdccbe919b159`, upstream last modified 01 Dec 2026 18:16 UTC). Roomtrail does not download filter lists or send browsing data to a filter provider. Rule updates arrive only in a reviewed app/source release; old releases become stale.
 
 ## Future changes
 
-Before adding filter-list downloads, updates, diagnostics, or payments, document the contacted services, data sent, retention, and user controls here. Review this notice for accuracy before any public release.
+If an explicit user-controlled filter-update mechanism is added, document its network destination, request metadata, update cadence, integrity checks, and offline behavior here before enabling it. Review this notice for accuracy before any public release.

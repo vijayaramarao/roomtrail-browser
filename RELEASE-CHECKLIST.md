@@ -11,8 +11,10 @@ Status: early community build; not ready for sensitive use or general release. C
 
 ## Before a public beta
 
-- [ ] Integrate and verify maintained ad/tracker filtering with clear user controls and third-party notices.
-- [ ] Define and implement a prompt Chromium/Electron security-update process.
+- [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
+- [ ] Verify blocker behavior, site compatibility, and protection-status failure handling on supported Windows builds; add clear per-site controls before broad release.
+- [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
+- [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
 - [ ] Build/sign the Windows package and test install, update, data deletion, and uninstall on a clean account.
 - [ ] Review data flows, accessibility, crash/log behavior, and site breakage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.

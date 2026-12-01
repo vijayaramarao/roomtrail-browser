@@ -2,12 +2,20 @@ const { app, BaseWindow, WebContentsView, ipcMain, session } = require("electron
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
 const SEARCH_URL = "https://duckduckgo.com/?q=";
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
+
+function loadBlocker() {
+  const lists = ["easylist.txt", "easyprivacy.txt"].map(name =>
+    fs.readFileSync(path.join(__dirname, "filters", name), "utf8")
+  );
+  return ElectronBlocker.parse(lists.join("\n"));
+}
 
 function loadWorkspaces() {
   try {
@@ -85,7 +93,8 @@ class BrowserApp {
         active: t.id === this.activeTabId
       })),
       activeUrl: active && active.view.webContents.getURL() !== HOME_URL ? active.view.webContents.getURL() : "",
-      activeTitle: active?.view.webContents.getTitle() || ""
+      activeTitle: active?.view.webContents.getTitle() || "",
+      protectionEnabled: Boolean(blocker)
     };
   }
   sendState() {
@@ -139,6 +148,7 @@ class BrowserApp {
       view.webContents.on(event, () => this.sendState());
     }
     const ses = session.fromPartition(workspace.partition);
+    if (blocker && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     ses.setPermissionCheckHandler(() => false);
     this.activeTabId = tab.id;
@@ -206,6 +216,7 @@ class BrowserApp {
 }
 
 let browserApp = null;
+let blocker = null;
 function fromToolbar(event) {
   return browserApp && event.sender === browserApp.toolbar.webContents && event.senderFrame === event.sender.mainFrame;
 }
@@ -234,7 +245,12 @@ function registerIPC() {
   ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.activeTab()?.view.webContents.reload());
   ipcMain.handle("browser:end-workspace", event => fromToolbar(event) && browserApp.endWorkspace());
 }
-app.whenReady().then(() => { registerIPC(); browserApp = new BrowserApp(); });
+app.whenReady().then(() => {
+  try { blocker = loadBlocker(); }
+  catch (error) { console.error("Roomtrail content filtering could not be initialized:", error.message); }
+  registerIPC();
+  browserApp = new BrowserApp();
+});
 app.on("activate", () => { if (!browserApp) browserApp = new BrowserApp(); });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 
