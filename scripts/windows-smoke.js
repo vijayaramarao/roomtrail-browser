@@ -133,13 +133,14 @@ const diagnostics = [];
     return text.includes("About Roomtrail") ? text : null;
   }, "legal notice content", app);
   const projectRoot = path.resolve(__dirname, "..");
+  const normalizedLegalText = legalText.replace(/\r\n/g, "\n");
   for (const relativePath of ["LICENSE", "THIRD_PARTY_NOTICES.md", "DEPENDENCY_ATTRIBUTIONS.md", "PRIVACY.md", "licenses/NSIS-LICENSES.wiki"]) {
-    const expected = fs.readFileSync(path.join(projectRoot, relativePath), "utf8");
-    assert.ok(legalText.includes(expected), `legal notice should include complete ${relativePath}`);
+    const expected = fs.readFileSync(path.join(projectRoot, relativePath), "utf8").replace(/\r\n/g, "\n");
+    assert.ok(normalizedLegalText.includes(expected), `legal notice should include complete ${relativePath}`);
   }
   for (const name of fs.readdirSync(path.join(projectRoot, "licenses", "runtime")).filter(name => name.endsWith(".txt"))) {
-    const expected = fs.readFileSync(path.join(projectRoot, "licenses", "runtime", name), "utf8");
-    assert.ok(legalText.includes(expected), `legal notice should include complete runtime license ${name}`);
+    const expected = fs.readFileSync(path.join(projectRoot, "licenses", "runtime", name), "utf8").replace(/\r\n/g, "\n");
+    assert.ok(normalizedLegalText.includes(expected), `legal notice should include complete runtime license ${name}`);
   }
   assert.match(legalText, /Copyright © 2026/, "legal notice should include the project copyright statement");
   assert.match(legalText, /Electron\/Chromium component credits/, "legal notice should link to Chromium credits");
