@@ -36,7 +36,7 @@ async function main() {
   const privacyPath = path.join(root, "PRIVACY.md");
   const privacy = await fs.readFile(privacyPath, "utf8");
   await fs.writeFile(privacyPath, privacy.replace(
-    /Filter rules are a frozen snapshot \(version [^,]+, upstream commit `[^`]+`\)\./,
+    /Filter rules are a frozen snapshot \(EasyList version [^,]+, upstream commit `[^`]+`, upstream last modified [^)]+\)\./,
     `Filter rules are a frozen snapshot (EasyList version ${version}, upstream commit \`${commit}\`, upstream last modified ${modified}).`
   ));
 
