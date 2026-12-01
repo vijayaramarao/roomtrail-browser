@@ -1,13 +1,13 @@
 # Roomtrail release checklist
 
-Status: early community build; not ready for sensitive use or general release. Core workspace/tab/cookie flows passed an isolated smoke test, not an independent security review or Windows installer verification.
+Status: early community build; not ready for sensitive use or general release. The current change passes focused Windows installer/app checks and an independent diff review; broad security, real-site, older-version upgrade, and release-process gates remain.
 
 ## Prepared
 
 - [x] GPL-3.0-or-later source licence and project copyright/contributor statement.
 - [x] Runtime dependency license texts, Chromium credits, filter-list source/license notices, and locked dependency attribution inventory included in the app/source.
-- [ ] Verify the in-app offline legal notice opens and displays the complete license/attribution content in the packaged build.
-- [ ] Verify a Windows artifact includes its exact source commit pointer and license/attribution bundle.
+- [x] Verify the in-app offline legal notice opens and displays the complete license/attribution content in the packaged build.
+- [x] Verify a Windows artifact includes its exact source commit pointer and license/attribution bundle.
 - [x] Local blank new tabs; searches only leave the app after user input.
 - [x] No analytics, telemetry, account, or sync code in the current build.
 - [x] Renderer sandboxing, context isolation, and web security enabled.
@@ -16,8 +16,9 @@ Status: early community build; not ready for sensitive use or general release. C
 
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
 - [x] Verify source syntax and representative bundled-filter matches.
-- [x] Windows CI local fixture verifies packaged UI startup, tracker blocking, per-host pause/resume, and workspace isolation ([run](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46727464799)).
-- [ ] Verify real-site compatibility and failure states; install/upgrade/uninstall on a clean Windows account.
+- [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/reinstall/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
+- [ ] Verify real-site compatibility and failure states.
+- [ ] Verify upgrade from an older app version on a clean Windows account; current CI checks a fresh install, same-version reinstall, and uninstall.
 - [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
@@ -27,7 +28,8 @@ Status: early community build; not ready for sensitive use or general release. C
 
 ## Before broad release
 
-- [ ] Independent security review and remediation.
+- [x] Focused independent security review of the current tab-restoration change found no actionable findings.
+- [ ] Broader independent security review of the application and remediation.
 - [ ] Durable maintainership, update, and vulnerability-response commitments.
 - [ ] Brand clearance and jurisdiction-appropriate terms/privacy disclosures.
 

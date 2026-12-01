@@ -27,7 +27,7 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 
 ## Verification status
 
-`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. The Windows workflow uses an isolated `--user-data-dir` to verify the restoration default, URL sanitization, opt-out deletion, tracker blocking, per-site pause/resume, and workspace isolation on a local fixture. It also builds the NSIS installer and checks install, same-version reinstall, and uninstall on a fresh hosted Windows runner ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)). These checks do not establish real-site compatibility, upgrades from an older release, or release readiness.
+`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. The Windows workflow uses an isolated `--user-data-dir` to verify the restoration default, URL sanitization, opt-out deletion, tracker blocking, per-site pause/resume, and workspace isolation on a local fixture. It opens the packaged legal notice and checks the bundled license/attribution texts. It also builds the NSIS installer and checks install, same-version reinstall, and uninstall on a fresh hosted Windows runner ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)). These checks do not establish real-site compatibility, upgrades from an older release, or release readiness.
 
 ## Windows build
 

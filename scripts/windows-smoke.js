@@ -97,6 +97,7 @@ async function metrics() {
 let app;
 let cdp;
 let pageCdp;
+let legalCdp;
 const diagnostics = [];
 (async () => {
   await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
@@ -119,6 +120,29 @@ const diagnostics = [];
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
+
+  await cdp.evaluate("window.browserAPI.openLegal()");
+  const legalTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail — About and legal notices") || null;
+  }, "the packaged legal notice window", app);
+  legalCdp = await cdpFor(legalTarget);
+  const legalText = await waitFor(async () => {
+    const text = await legalCdp.evaluate("document.body.textContent").catch(() => "");
+    return text.includes("About Roomtrail") ? text : null;
+  }, "legal notice content", app);
+  const projectRoot = path.resolve(__dirname, "..");
+  for (const relativePath of ["LICENSE", "THIRD_PARTY_NOTICES.md", "DEPENDENCY_ATTRIBUTIONS.md", "PRIVACY.md", "licenses/NSIS-LICENSES.wiki"]) {
+    const expected = fs.readFileSync(path.join(projectRoot, relativePath), "utf8");
+    assert.ok(legalText.includes(expected), `legal notice should include complete ${relativePath}`);
+  }
+  for (const name of fs.readdirSync(path.join(projectRoot, "licenses", "runtime")).filter(name => name.endsWith(".txt"))) {
+    const expected = fs.readFileSync(path.join(projectRoot, "licenses", "runtime", name), "utf8");
+    assert.ok(legalText.includes(expected), `legal notice should include complete runtime license ${name}`);
+  }
+  assert.match(legalText, /Copyright © 2026/, "legal notice should include the project copyright statement");
+  assert.match(legalText, /Electron\/Chromium component credits/, "legal notice should link to Chromium credits");
 
   let state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off");
@@ -189,6 +213,7 @@ const diagnostics = [];
 }).finally(() => {
   cdp?.close();
   pageCdp?.close();
+  legalCdp?.close();
   server.close();
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
