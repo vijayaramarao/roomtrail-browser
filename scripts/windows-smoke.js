@@ -26,8 +26,11 @@ const server = http.createServer((req, res) => {
   }
   counts.pages++;
   const trackerUrl = `http://pixel.quantserve.com:${server.address().port}/collect.js`;
+  const seedScript = req.url.startsWith("/restore?")
+    ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
+    : "";
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
-  res.end(`<!doctype html><title>Local test page</title><script src="${trackerUrl}"></script>`);
+  res.end(`<!doctype html><title>Local test page</title>${seedScript}<script src="${trackerUrl}"></script>`);
 });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -98,6 +101,7 @@ let app;
 let cdp;
 let pageCdp;
 let legalCdp;
+let clearCdp;
 const diagnostics = [];
 (async () => {
   await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
@@ -205,7 +209,39 @@ const diagnostics = [];
   await cdp.evaluate("window.browserAPI.setRestoreTabs(false)");
   stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   assert.deepEqual(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs, [], "opt-out should delete saved addresses");
-  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; opted-in URLs retain queries but strip credentials/fragments; opt-out deletes saved addresses.\n");
+
+  await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
+  const clearAddress = `http://user:secret@publisher.example:${server.address().port}/restore?token=clear#private-fragment`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearAddress)})`);
+  const clearTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url.includes("/restore?token=clear")) || null;
+  }, "the tab with fixture site data", app);
+  clearCdp = await cdpFor(clearTarget);
+  await waitFor(async () => await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')").catch(() => null) === "present", "fixture storage to be written", app);
+  assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), "present");
+  assert.match(await clearCdp.evaluate("document.cookie"), /roomtrailSmoke=present/);
+
+  await cdp.evaluate("window.browserAPI.endWorkspace()");
+  await waitFor(async () => {
+    const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+    return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.length === 0;
+  }, "saved addresses cleared by Clear space", app);
+  const pagesBeforeClearCheck = (await metrics()).pages;
+  const clearCheckUrl = `http://publisher.example:${server.address().port}/check-after-clear`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearCheckUrl)})`);
+  await waitFor(async () => (await metrics()).pages > pagesBeforeClearCheck, "page load after Clear space", app);
+  const clearCheckTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url.includes("/check-after-clear")) || null;
+  }, "the post-clear test page", app);
+  clearCdp.close();
+  clearCdp = await cdpFor(clearCheckTarget);
+  assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), null, "Clear space should remove local storage");
+  assert.equal(await clearCdp.evaluate("document.cookie"), "", "Clear space should remove cookies");
+  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
@@ -215,6 +251,7 @@ const diagnostics = [];
   cdp?.close();
   pageCdp?.close();
   legalCdp?.close();
+  clearCdp?.close();
   server.close();
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}

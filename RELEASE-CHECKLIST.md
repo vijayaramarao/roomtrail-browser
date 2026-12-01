@@ -16,7 +16,7 @@ Status: early community build; not ready for sensitive use or general release. T
 
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
 - [x] Verify source syntax and representative bundled-filter matches.
-- [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
+- [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
 - [ ] Verify real-site compatibility and failure states.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [ ] Verify migration from an actual prior release with existing user data.
@@ -24,7 +24,8 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
 - [ ] Sign the Windows package for distribution.
-- [ ] Verify update and data-deletion behavior with an existing user profile.
+- [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
+- [ ] Verify uninstall data-retention/deletion behavior with an existing profile.
 - [ ] Review data flows, accessibility, crash/log behavior, and site breakage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 
