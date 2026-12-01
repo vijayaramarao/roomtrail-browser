@@ -75,7 +75,7 @@ class BrowserApp {
     const tab = this.activeTab();
     const workspace = this.activeWorkspace();
     const site = hostnameOf(tab?.view.webContents.getURL());
-    if (!tab || !workspace || !site || !blocker) return;
+    if (!tab || !workspace || !site || !blocker) return false;
     const paused = workspace.unprotectedSites.includes(site);
     workspace.unprotectedSites = paused
       ? workspace.unprotectedSites.filter(host => host !== site)
@@ -83,6 +83,7 @@ class BrowserApp {
     saveWorkspaces(this.workspaces);
     this.sendState();
     tab.view.webContents.reload();
+    return true;
   }
   state() {
     const active = this.activeTab();

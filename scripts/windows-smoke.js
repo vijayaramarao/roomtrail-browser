@@ -112,7 +112,11 @@ let cdp;
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
 
-  await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
+  const paused = await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
+  assert.equal(paused, true, "toolbar request should pause filtering for the current hostname");
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.siteFilteringPaused, true, "paused state should be visible in browser state");
+  process.stdout.write(`Paused state confirmed: ${JSON.stringify(state)}; local request counts: ${JSON.stringify(await metrics())}\n`);
   await waitFor(async () => {
     const value = await metrics();
     return value.pages >= 2 && value.trackers >= 1;
