@@ -3,10 +3,10 @@ const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
+const { normalizedURL, isWebURL, hostnameOf } = require("./navigation");
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
-const SEARCH_URL = "https://duckduckgo.com/?q=";
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 
@@ -37,29 +37,6 @@ function saveWorkspaces(list) {
   fs.mkdirSync(path.dirname(dataFile()), { recursive: true });
   fs.writeFileSync(dataFile(), JSON.stringify(list, null, 2), { mode: 0o600 });
 }
-function normalizedURL(value) {
-  const input = String(value || "").trim();
-  if (!input || input === HOME_URL) return HOME_URL;
-  if (/^(?:[\\/]|\.{1,2}[\\/]|~[\\/]|[a-z]:[\\/]|\\\\)/i.test(input)) return null;
-  try {
-    const parsed = new URL(input);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.href;
-  } catch {}
-  if (/^[a-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/i.test(input) && input.includes(".")) {
-    try { return new URL("https://" + input).href; } catch {}
-  }
-  if (/^[a-z][a-z\d+.-]*:/i.test(input)) return null;
-  return SEARCH_URL + encodeURIComponent(input);
-}
-function isWebURL(value) {
-  try { const protocol = new URL(value).protocol; return protocol === "https:" || protocol === "http:"; }
-  catch { return false; }
-}
-function hostnameOf(value) {
-  try { return isWebURL(value) ? new URL(value).hostname.toLowerCase().replace(/\.$/, "") : ""; }
-  catch { return ""; }
-}
-
 class BrowserApp {
   constructor() {
     this.workspaces = loadWorkspaces();

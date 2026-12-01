@@ -6,9 +6,10 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer.js",
+    "check": "node --check src/main.js && node --check src/navigation.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/check-privacy.js",
     "dist:win": "electron-builder --win nsis --publish never",
-    "update:filters": "node scripts/update-filters.js"
+    "update:filters": "node scripts/update-filters.js",
+    "check:privacy": "node scripts/check-privacy.js"
   },
   "devDependencies": {
     "electron": "45.5.0",
