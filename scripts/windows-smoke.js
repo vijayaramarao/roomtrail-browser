@@ -158,6 +158,8 @@ const diagnostics = [];
   assert.equal(state.siteFilteringPaused, false);
 
   await cdp.evaluate('window.browserAPI.addWorkspace("Integration")');
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.name, "Integration", "new workspace should finish initialization");
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`);
   await waitFor(async () => (await metrics()).pages >= 4, "the same hostname in a fresh workspace", app);
   await delay(500);

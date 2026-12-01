@@ -11,6 +11,25 @@ const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
+const COSMETIC_FILTERS_IPC = "@ghostery/adblocker/inject-cosmetic-filters";
+let cosmeticFiltersHandlerRegistered = false;
+
+function enableBlockingInSession(blocker, ses) {
+  if (!blocker || blocker.isBlockingEnabled(ses)) return;
+  // Ghostery installs a process-global IPC handler from every BlockingContext,
+  // while Electron permits only one handler for a channel. Each context shares
+  // this blocker, so retain the first handler and let later contexts finish
+  // installing their own session request hooks and cosmetic-filter preloads.
+  const originalHandle = ipcMain.handle;
+  ipcMain.handle = function (channel, listener) {
+    if (channel === COSMETIC_FILTERS_IPC && cosmeticFiltersHandlerRegistered) return this;
+    const result = originalHandle.call(this, channel, listener);
+    if (channel === COSMETIC_FILTERS_IPC) cosmeticFiltersHandlerRegistered = true;
+    return result;
+  };
+  try { blocker.enableBlockingInSession(ses); }
+  finally { ipcMain.handle = originalHandle; }
+}
 
 function loadBlocker() {
   const lists = ["easylist.txt", "easyprivacy.txt"].map(name =>
@@ -288,7 +307,7 @@ class BrowserApp {
       });
     }
     const ses = session.fromPartition(workspace.partition);
-    if (blocker && !blocker.isBlockingEnabled(ses)) blocker.enableBlockingInSession(ses);
+    enableBlockingInSession(blocker, ses);
     if (!this.downloadSessions.has(ses)) {
       this.downloadSessions.add(ses);
       ses.on("will-download", (_event, item) => {
