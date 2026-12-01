@@ -23,4 +23,4 @@ if (-not $uninstaller) { throw "NSIS uninstaller was not found in the installed 
 Invoke-Installer $uninstaller.FullName @("/S")
 if (Test-Path $app) { throw "Roomtrail.exe remains after uninstall." }
 
-Write-Output "NSIS install, same-version upgrade, and uninstall checks passed."
+Write-Output "NSIS install, same-version reinstall, and uninstall checks passed."

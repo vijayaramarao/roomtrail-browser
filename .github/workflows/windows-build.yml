@@ -29,7 +29,7 @@ jobs:
         run: npm run check:privacy
       - name: Build unsigned installer
         run: npm run dist:win
-      - name: Install, upgrade, and uninstall NSIS package
+      - name: Install, reinstall, and uninstall NSIS package
         shell: pwsh
         run: ./scripts/windows-installer-smoke.ps1
       - name: Smoke-test packaged browser on a local fixture
