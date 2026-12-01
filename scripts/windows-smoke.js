@@ -22,7 +22,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   counts.pages++;
-  const trackerUrl = `http://google-analytics.com:${server.address().port}/collect.js`;
+  const trackerUrl = `http://pixel.quantserve.com:${server.address().port}/collect.js`;
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
   res.end(`<!doctype html><title>Local test page</title><script src="${trackerUrl}"></script>`);
 });
