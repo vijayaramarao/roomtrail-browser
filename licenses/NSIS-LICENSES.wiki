@@ -3,7 +3,7 @@ Official NSIS License page source, retrieved 2026-12-02. The page is preserved i
 <!-- This is a NSIS website page / sub-page of [[Features]] -->
 == Copyright ==
 
-Copyright (C) 1999-2026 Contributors
+Copyright (C) 1999-{{CURRENTYEAR}} Contributors
 
 More detailed copyright information can be found in the individual source code files.
 
