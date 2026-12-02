@@ -10,6 +10,7 @@ These notes describe the current early build and must be updated whenever behavi
 - The “Clear space” action clears site storage, cache, and saved tab addresses for the selected workspace; it does not delete the workspace configuration. Per-site filter exceptions are stored in that local workspace configuration and can be removed by resuming filtering on the site.
 - Website permission requests are denied by default.
 - Downloads initiated by a page use a native save dialog with a suggested filename; the user chooses the destination or cancels. Saved files live outside Roomtrail workspaces and are not deleted by “Clear space.”
+- Uninstalling Roomtrail removes the application but retains its local profile by default, including workspace configuration, browsing data, cookies, site storage, cache, and any saved tab addresses. Downloads are saved outside Roomtrail and are also not removed. To remove this data, manually delete the Roomtrail user-data folder after uninstalling; this is permanent, so first keep anything you need.
 
 ## Network requests you initiate
 
