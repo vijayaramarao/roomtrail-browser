@@ -34,6 +34,8 @@ jobs:
         run: ./scripts/windows-installer-smoke.ps1
       - name: Smoke-test packaged browser on a local fixture
         run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
+      - name: Check real-site navigation and failure state
+        run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Include corresponding source and license notices
         shell: pwsh
         env:

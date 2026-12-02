@@ -17,7 +17,8 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
 - [x] Verify source syntax and representative bundled-filter matches.
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
-- [ ] Verify real-site compatibility and failure states.
+- [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
+- [ ] Verify broader real-site compatibility and failure states across intended sites.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [ ] Verify migration from an actual prior release with existing user data.
 - [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.

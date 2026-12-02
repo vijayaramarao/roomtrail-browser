@@ -6,7 +6,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/navigation.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/check-privacy.js && node --check scripts/windows-smoke.js",
+    "check": "node --check src/main.js && node --check src/navigation.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/check-privacy.js && node --check scripts/windows-smoke.js && node --check scripts/windows-network-smoke.js",
     "dist:win": "electron-builder --win nsis --publish never",
     "update:filters": "node scripts/update-filters.js",
     "check:privacy": "node scripts/check-privacy.js"
