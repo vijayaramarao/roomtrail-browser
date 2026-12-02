@@ -25,9 +25,13 @@ for location, package in json.loads(Path("package-lock.json").read_text())["pack
     if metadata["dist"]["integrity"] != package["integrity"]:
         raise ValueError(f"Registry integrity mismatch: {name}")
     commit = metadata["gitHead"]
-    repo = metadata["repository"]["url"].removeprefix("git+").removesuffix(".git")
-    if not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", repo) or not re.fullmatch("[0-9a-f]{40}", commit):
-        raise ValueError(f"Unsupported source metadata: {name}")
+    # Use the reviewed attribution rather than npm's transport-specific Git URL.
+    notices = Path("DEPENDENCY_ATTRIBUTIONS.md").read_text(encoding="utf-8")
+    row = next(line for line in notices.splitlines()
+               if line.startswith(f"| `{name}` | `{package['version']}` |"))
+    repo = re.search(r"\[upstream\]\((https://github\.com/[\w.-]+/[\w.-]+)\)", row).group(1)
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError(f"Unsupported gitHead for {name}: {commit!r}")
     if (repo, commit) not in sources:
         archive = out / f"{repo.split('/')[-1]}-{commit}.zip"
         with urlopen(f"{repo}/archive/{commit}.zip") as response:
