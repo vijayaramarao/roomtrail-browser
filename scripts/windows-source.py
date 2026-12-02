@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run at repository root after npm ci and the Windows build."""
+import base64
 import hashlib
+import os
+import tempfile
 import json
 import re
 import subprocess
@@ -51,6 +54,38 @@ with urlopen(f"https://github.com/electron/electron/archive/refs/tags/v{electron
 with ZipFile(electron_source) as snapshot:
     if not any(name.endswith("/DEPS") for name in snapshot.namelist()):
         raise ValueError("Electron archive missing dependency pins")
+
+    root = snapshot.namelist()[0].split("/")[0]
+    deps = snapshot.read(f"{root}/DEPS").decode()
+    chrome = re.search(r"""["']chromium_version["']\s*:\s*["']([^"']+)""", deps)[1]
+
+# Resolve the codec checkout through the same Chromium DEPS as Electron.
+chromium = "https://chromium.googlesource.com/chromium/src"
+with urlopen(f"{chromium}/+/{chrome}/DEPS?format=TEXT") as response:
+    chromium_deps = base64.b64decode(response.read()).decode()
+ffmpeg = re.search(r"ffmpeg(?:\.git)?@([0-9a-f]{40})", chromium_deps)
+if not ffmpeg:
+    ffmpeg = re.search(r"""["']ffmpeg_revision["']\s*:\s*["']([0-9a-f]{40})""", chromium_deps)
+if not ffmpeg:
+    raise ValueError(f"Unrecognized Chromium FFmpeg pin in {chrome}/DEPS")
+codec = ffmpeg[1]
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run(["git", "init", "--quiet", tmp], check=True)
+    subprocess.run(["git", "-C", tmp, "fetch", "--depth=1",
+                    "https://chromium.googlesource.com/chromium/third_party/ffmpeg", codec], check=True)
+    archive = (out / f"chromium-ffmpeg-{codec}.zip").resolve()
+    subprocess.run(["git", "-C", tmp, "archive", "-o", str(archive), codec], check=True)
+with ZipFile(out / "windows-build-inputs.zip", "w", ZIP_DEFLATED) as evidence:
+    evidence.writestr("Chromium-DEPS", chromium_deps)
+    evidence.write("release/builder-debug.yml", "installer-debug.yml")
+    # Inventory the actual builder binaries separately from the NSIS template source.
+    cache = Path(os.environ["ELECTRON_BUILDER_CACHE"])
+    inventory = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(cache).as_posix()}"
+                 for p in sorted(cache.rglob("*")) if p.is_file()]
+    if not any("makensis" in line.lower() for line in inventory):
+        raise ValueError("Missing NSIS compiler cache evidence")
+    evidence.writestr("builder-cache-sha256.txt", "\n".join(inventory))
+manifest.append(f"Electron {electron}; Chromium {chrome}; Chromium FFmpeg {codec}")
 
 # These are the installer build inputs actually installed by npm ci.
 templates = Path("node_modules/app-builder-lib/templates/nsis")

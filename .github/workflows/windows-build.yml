@@ -13,6 +13,8 @@ jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.builder-cache
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -28,7 +30,11 @@ jobs:
       - name: Check privacy behavior
         run: npm run check:privacy
       - name: Build unsigned installer
+        env:
+          DEBUG: electron-builder
         run: npm run dist:win
+      - name: Include corresponding source and license notices
+        run: python scripts/windows-source.py
       - name: Install, upgrade, and uninstall NSIS package
         shell: pwsh
         run: ./scripts/windows-installer-smoke.ps1
@@ -36,8 +42,6 @@ jobs:
         run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Check real-site navigation and failure state
         run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Include corresponding source and license notices
-        run: python scripts/windows-source.py
       - name: Store installer for evaluation
         uses: actions/upload-artifact@v7
         with:
