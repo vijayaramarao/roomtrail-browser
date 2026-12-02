@@ -19,11 +19,12 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
 - [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
 - [ ] Verify broader real-site compatibility and failure states across intended sites.
+- [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
 - [x] Workspace/tab controls support arrow-key navigation; tabs and close-active control have separate accessible names and no nested interactive elements.
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
-- [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
+- [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
 - [ ] Sign the Windows package for distribution.
@@ -40,3 +41,40 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Brand clearance and jurisdiction-appropriate terms/privacy disclosures.
 
 GPL licensing permits reuse and redistribution; it does not itself guarantee the software is private or secure.
+
+The public asset set pairs the installer with its exact Roomtrail source, lockfile,
+build scripts, upstream MPL package sources, Electron recipes/patches and pinned
+Chromium FFmpeg source (including generated codec configurations). Chromium-DEPS
+and Electron DEPS record the revision chain; this is not a full Chromium checkout.
+
+[Windows build evidence](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46970308179/job/143782777869)
+shows NSIS 3.0.4.1, nsis-resources 3.4.1 and `-XSetCompressor zlib` for the
+installer stub. Do not confuse the stub compressor with the app payload codec.
+The source bundle includes the installed templates, original builder debug output
+and a hash inventory of the builder cache. Cache presence alone does not prove
+a plugin was embedded. Before binary redistribution, map embedded third-party
+plugins and payload decompressor to the applicable notices and source revisions.
+Review Electron’s Windows codec configuration and any other covered libraries
+against the distributed binary; the Chromium credits alone do not identify flags.
+
+Inspect `codec-evidence.json` for the shipped DLL digest, recipe assignments
+and candidate Windows x64 headers, and `codec-runtime.json` for responses from
+that DLL's exported FFmpeg API. An unavailable export does not establish that a
+codec was disabled. Inspect `nsis-evidence.zip` for the actual installer and
+payload listings, plugin byte matches and any notices in the NSIS cache. Do
+not assign a source revision or license solely on the basis of a DLL filename.
+CI downloads the evaluation artifact and checks its four public files against
+the checksums, commit and source manifest before reporting success.
+
+## Publishing a free testing prerelease
+
+Use a reviewed release commit on main, not a PR merge ref. Run Windows build
+via workflow_dispatch at that revision. Only after the component review is
+complete and the workflow passes, download and extract its artifact. Compare
+the revision in RELEASE-NOTES.md to the release tag and verify every entry
+in SHA256SUMS.txt (PowerShell: Get-FileHash -Algorithm SHA256 <file>).
+Create a GitHub **prerelease** for that exact tag, use RELEASE-NOTES.md for
+the description, and attach all four files unchanged. Do not replace assets
+in-place: use another tag for another candidate. Check the versioned release
+URL and all assets in a signed-out browser. Until then direct testers to the
+public source ZIP in README, not an expiring Actions download.

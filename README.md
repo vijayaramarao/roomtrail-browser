@@ -4,14 +4,27 @@ Roomtrail is an open-source experiment toward a simpler, privacy-first desktop b
 
 Licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party credit details are in [COPYRIGHT.md](COPYRIGHT.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [DEPENDENCY_ATTRIBUTIONS.md](DEPENDENCY_ATTRIBUTIONS.md). The app includes a **Legal** control intended to display the GPL text and notices offline; verify it in a packaged build before release.
 
-## Try it
+Project maintainer: VijayaRamarao BANDLA.
 
-Requires Node.js 22 or newer:
+## Test Roomtrail on Windows
+
+Official binary prereleases belong on the free [Releases page](https://github.com/vijayaramarao/roomtrail-browser/releases).
+If no prerelease lists a Windows installer, use the source path below. No payment or
+GitHub login is needed for public release assets or the [main source ZIP](https://github.com/vijayaramarao/roomtrail-browser/archive/refs/heads/main.zip).
+CI artifacts are temporary development builds, not official downloads.
+
+Extract the source ZIP, open PowerShell in the folder containing `package.json`,
+and use Node.js 22 with npm:
 
 ```sh
-npm install
+npm ci
 npm start
 ```
+
+**Five-minute test:** Create two workspaces. Open example.com in each, pause
+filtering in just one, then switch back and check the other still shows filtering
+enabled. Report the build revision, Windows version, expected and actual result
+in [feedback](https://github.com/vijayaramarao/roomtrail-browser/issues), without personal URLs.
 
 It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, website permissions denied by default, and a save-location prompt before downloads are written. Optional tab restoration is off by default and enabled per workspace; up to 50 sanitized HTTP(S) addresses stay on-device. Credentials and fragments are removed, while query strings are retained and can be sensitive. Opting out or clearing a workspace deletes its saved addresses. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
 
@@ -36,6 +49,10 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 ## Contribute and share feedback
 
 Help us improve Roomtrail: tell us what felt clear or confusing, which sites or workflows break, and how setup works on your Windows version. Open an issue for bugs or usability feedback; use pull requests for code and documentation. We especially welcome real-install/upgrade testing, site-compatibility reports, accessibility improvements, and security review. Start with [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues), the [contribution guide](CONTRIBUTING.md), or the [security policy](SECURITY.md). Please use dummy data and never post credentials, browsing history, or private client information.
+
+Maintainers and testers can create a constrained, privacy-safe compatibility report with the optional [manual Windows real-site workflow](docs/WINDOWS-REAL-SITE-TESTING.md). It contacts selected third-party sites only when run explicitly and is not a required CI check.
+
+Join the [Roomtrail Discord](https://discord.gg/VBMCheh7n) for community questions and discussion. Report vulnerabilities privately through [GitHub](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new), not in Discord.
 
 ## Status
 
