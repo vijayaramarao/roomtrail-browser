@@ -19,6 +19,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
 - [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
 - [ ] Verify broader real-site compatibility and failure states across intended sites.
+- [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
 - [x] Workspace/tab controls support arrow-key navigation; tabs and close-active control have separate accessible names and no nested interactive elements.
