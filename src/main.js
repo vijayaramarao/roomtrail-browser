@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, hostnameOf } = require("./navigation");
+const { normalizedURL, isWebURL, hostnameOf, formatFilterDebug } = require("./navigation");
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
@@ -410,7 +410,7 @@ function installSiteFilteringOverrides() {
     const contentsId = details.webContentsId ?? details.webContents?.id;
     const paused = browserApp?.isSiteFilteringPaused(contentsId, details.url) || false;
     if (app.commandLine.hasSwitch("roomtrail-filter-debug")) {
-      console.log(`[roomtrail-filter-check] request=${details.resourceType} host=${hostnameOf(details.url)} source=${hostnameOf(details.referrer)} contents=${contentsId ?? "none"} paused=${paused}`);
+      console.log(formatFilterDebug(details, contentsId, paused));
     }
     if (paused) return callback({ cancel: false });
     onBeforeRequest(details, callback);
