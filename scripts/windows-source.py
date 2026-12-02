@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 import tempfile
+import sys
 import json
 import re
 import subprocess
@@ -77,6 +78,10 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["git", "-C", tmp, "archive", "-o", str(archive), codec], check=True)
 with ZipFile(out / "windows-build-inputs.zip", "w", ZIP_DEFLATED) as evidence:
     evidence.writestr("Chromium-DEPS", chromium_deps)
+    credits = Path("release/win-unpacked/LICENSES.chromium.html")
+    if credits.read_bytes() != Path("node_modules/electron/dist/LICENSES.chromium.html").read_bytes():
+        raise ValueError("Packaged Chromium credits differ from the Electron distribution")
+    evidence.write(credits, credits.name)
     evidence.write("release/builder-debug.yml", "installer-debug.yml")
     # Inventory the actual builder binaries separately from the NSIS template source.
     cache = Path(os.environ["ELECTRON_BUILDER_CACHE"])
@@ -95,6 +100,9 @@ with ZipFile(out / "nsis-templates.zip", "w", ZIP_DEFLATED) as archive:
     for path in sorted(templates.rglob("*")):
         if path.is_file():
             archive.write(path, path.relative_to(templates.parent))
+
+for collector in ("codec-evidence.py", "windows-codec-probe.py", "nsis-evidence.py"):
+    subprocess.run([sys.executable, str(Path(__file__).with_name(collector))], check=True)
 
 installer, = Path("release").glob("Roomtrail-*-Setup.exe")
 for path in [installer, *sorted(out.glob("*.zip"))]:

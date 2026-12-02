@@ -56,6 +56,15 @@ plugins and payload decompressor to the applicable notices and source revisions.
 Review Electron’s Windows codec configuration and any other covered libraries
 against the distributed binary; the Chromium credits alone do not identify flags.
 
+Inspect `codec-evidence.json` for the shipped DLL digest, recipe assignments
+and candidate Windows x64 headers, and `codec-runtime.json` for responses from
+that DLL's exported FFmpeg API. An unavailable export does not establish that a
+codec was disabled. Inspect `nsis-evidence.zip` for the actual installer and
+payload listings, plugin byte matches and any notices in the NSIS cache. Do
+not assign a source revision or license solely on the basis of a DLL filename.
+CI downloads the evaluation artifact and checks its four public files against
+the checksums, commit and source manifest before reporting success.
+
 ## Publishing a free testing prerelease
 
 Use a reviewed release commit on main, not a PR merge ref. Run Windows build
