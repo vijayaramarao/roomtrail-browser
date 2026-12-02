@@ -28,9 +28,18 @@ def main():
     installer_list = listing(installer)
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        subprocess.run(["7z", "x", "-y", "-r", f"-o{root}", str(installer),
-                        "*.dll", "*.nsis.7z"], check=True)
-        payload, = root.rglob("*.nsis.7z")
+        subprocess.run(["7z", "x", "-y", "-r", f"-o{root}", str(installer)], check=True)
+        # NSIS may store the embedded archive under a generated name.
+        archives = []
+        for entry in root.rglob("*"):
+            if entry.is_file():
+                with entry.open("rb") as stream:
+                    if stream.read(6) == bytes.fromhex("377abcaf271c"):
+                        archives.append(entry)
+        if len(archives) != 1:
+            print(installer_list)
+            raise ValueError(f"Expected one embedded 7z archive; found {archives}")
+        payload, = archives
         payload_list = listing(payload)
         if "Type = 7z" not in payload_list or "Method = " not in payload_list:
             raise ValueError("Expected a readable 7z app payload with compression methods")
