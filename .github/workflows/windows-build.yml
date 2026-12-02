@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   package:
@@ -43,9 +44,20 @@ jobs:
       - name: Check real-site navigation and failure state
         run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Store installer for evaluation
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: Roomtrail-windows-x64-unsigned
           path: release/public/*
           if-no-files-found: error
           retention-days: 14
+      - name: Download candidate and verify its public assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > candidate.zip
+          python -m zipfile -e candidate.zip candidate
+      - name: Verify downloaded checksums and source revision
+        run: python scripts/verify-candidate.py candidate
