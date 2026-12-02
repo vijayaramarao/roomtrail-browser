@@ -6,10 +6,11 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/navigation.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/check-privacy.js && node --check scripts/windows-smoke.js && node --check scripts/windows-network-smoke.js",
+    "check": "node --check src/main.js && node --check src/navigation.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/check-privacy.js && node --check scripts/windows-smoke.js && node --check scripts/windows-network-smoke.js && node --check scripts/real-site-report.js && node --check scripts/windows-real-site-report.js && node --test scripts/real-site-report.test.js",
     "dist:win": "electron-builder --win nsis --publish never",
     "update:filters": "node scripts/update-filters.js",
-    "check:privacy": "node scripts/check-privacy.js"
+    "check:privacy": "node scripts/check-privacy.js",
+    "report:real-sites": "node scripts/windows-real-site-report.js"
   },
   "devDependencies": {
     "electron": "45.5.0",
