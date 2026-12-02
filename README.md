@@ -13,9 +13,9 @@ npm install
 npm start
 ```
 
-It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, website permissions denied by default, and a save-location prompt before downloads are written. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
+It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, website permissions denied by default, and a save-location prompt before downloads are written. Optional tab restoration is off by default and enabled per workspace; up to 50 sanitized HTTP(S) addresses stay on-device. Credentials and fragments are removed, while query strings are retained and can be sensitive. Opting out or clearing a workspace deletes its saved addresses. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
 
-**Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules, with a per-host pause/resume control scoped to the current workspace. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
+**Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules, with a per-host pause/resume control scoped to the current workspace; pausing also allows third-party requests made by pages on that hostname. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
 
 ## Privacy status
 
@@ -27,11 +27,11 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 
 ## Verification status
 
-`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. Windows CI builds the unpacked app and verifies tracker blocking, per-site pause/resume, and workspace isolation on a local fixture ([latest run](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46727464799)). It does not install the NSIS package or establish real-site compatibility, upgrades, or uninstall. Navigation failures now have a local error status; this UI change has not yet been independently reviewed.
+`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection and sample EasyList/EasyPrivacy matches. The Windows workflow uses an isolated `--user-data-dir` to verify the restoration default, URL sanitization, opt-out deletion, Clear space removal of saved URLs/cookies/local storage, tracker blocking, per-site pause/resume, workspace isolation, legacy workspace migration, and keyboard navigation of workspace/tab controls on a local fixture. It opens the packaged legal notice and checks the bundled license/attribution texts. It also checks a representative real-site navigation and reserved-domain failure, legacy array-format workspace settings migration, and builds the NSIS installer for install, CI-simulated 0.1.0-to-0.1.1 upgrade, and uninstall checks on a fresh hosted Windows runner ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)). These are representative checks, not comprehensive real-site compatibility testing; they do not establish migration from an actual older release with an existing Chromium profile or release readiness.
 
 ## Windows build
 
-`npm run dist:win` builds an x64 NSIS installer into `release/`. A maintainer can also run the manual **Windows build** workflow from GitHub Actions; it stores an unsigned artifact for 14 days. Neither path signs the installer or establishes release readiness; install/update/data-clearing behavior still needs verification on a clean Windows account.
+`npm run dist:win` builds an x64 NSIS installer into `release/`. The **Windows build** workflow stores an unsigned artifact for 14 days and verifies a clean install, a CI-simulated 0.1.0-to-0.1.1 upgrade, and uninstall on its ephemeral Windows runner. It does not verify migration from an actual prior release with existing user data, uninstall data-removal policy, installer signing, or general release readiness.
 
 ## Contribute
 

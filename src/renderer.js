@@ -14,6 +14,12 @@ function makeButton(className, text, label) {
 function render(state) {
   if (!state) return;
   latest = state;
+  const workspaceList = byId("workspaces");
+  const tabList = byId("tabs");
+  const hadWorkspaceFocus = workspaceList.contains(document.activeElement);
+  const focusedWorkspaceId = hadWorkspaceFocus ? document.activeElement.dataset.workspaceId : null;
+  const hadTabFocus = tabList.contains(document.activeElement);
+  const focusedTabId = hadTabFocus ? document.activeElement.dataset.tabId : null;
   const notice = byId("notice");
   if (state.activeError) {
     notice.textContent = `Page failed to load (${state.activeError}). Check the address or connection and retry.`;
@@ -40,28 +46,31 @@ function render(state) {
   siteFiltering.setAttribute("aria-label", !state.protectionEnabled
     ? "Content filtering is unavailable"
     : !state.activeHostname ? "No website selected for filtering control"
-      : `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering on ${state.activeHostname}`);
+      : `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering on ${state.activeHostname}, including third-party page requests`);
   siteFiltering.title = !state.protectionEnabled
     ? "Bundled filter rules are unavailable; browsing is unprotected."
     : state.activeHostname
-      ? `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering for ${state.activeHostname} in this workspace. The page reloads when changed.`
+      ? `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering for ${state.activeHostname} in this workspace. While paused, requests from pages on this hostname—including third-party requests—are not filtered. The page reloads when changed.`
       : "Navigate to a website to control filtering for that hostname.";
   siteFiltering.classList.toggle("paused", state.siteFilteringPaused);
-  const workspaces = byId("workspaces");
-  workspaces.replaceChildren();
+  workspaceList.replaceChildren();
   for (const workspace of state.workspaces) {
-    const button = makeButton("workspace-chip" + (workspace.id === state.activeWorkspaceId ? " active" : ""), workspace.name);
+    const selected = workspace.id === state.activeWorkspaceId;
+    const button = makeButton("workspace-chip" + (selected ? " active" : ""), workspace.name);
+    button.dataset.workspaceId = workspace.id;
+    button.tabIndex = selected ? 0 : -1;
     button.setAttribute("role", "tab");
-    button.setAttribute("aria-selected", String(workspace.id === state.activeWorkspaceId));
+    button.setAttribute("aria-selected", String(selected));
     button.title = workspace.name;
     button.addEventListener("click", () => window.browserAPI.selectWorkspace(workspace.id));
-    workspaces.append(button);
+    workspaceList.append(button);
   }
 
-  const tabs = byId("tabs");
-  tabs.replaceChildren();
+  tabList.replaceChildren();
   for (const tab of state.tabs) {
     const button = makeButton("tab" + (tab.active ? " active" : ""), "");
+    button.dataset.tabId = tab.id;
+    button.tabIndex = tab.active ? 0 : -1;
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", String(tab.active));
     button.title = tab.url || tab.title;
@@ -69,20 +78,26 @@ function render(state) {
     title.className = "tab-title";
     title.textContent = (tab.loading ? "◌ " : "") + tab.title;
     button.append(title);
-    const close = makeButton("tab-close", "×", "Close tab");
-    close.addEventListener("click", event => {
-      event.stopPropagation();
-      window.browserAPI.closeTab(tab.id);
-    });
-    button.append(close);
     button.addEventListener("click", () => window.browserAPI.activateTab(tab.id));
-    tabs.append(button);
+    tabList.append(button);
   }
-  const add = makeButton("new-tab", "+", "New tab");
-  add.addEventListener("click", () => window.browserAPI.newTab());
-  tabs.append(add);
+  const activeTab = state.tabs.find(tab => tab.active);
+  const closeActiveTab = byId("close-active-tab");
+  closeActiveTab.disabled = !activeTab;
+  closeActiveTab.setAttribute("aria-label", activeTab ? `Close active tab: ${activeTab.title}` : "No active tab to close");
+  closeActiveTab.title = activeTab ? `Close active tab: ${activeTab.title}` : "No active tab to close";
+  if (hadWorkspaceFocus) {
+    [...workspaceList.children].find(button => button.dataset.workspaceId === focusedWorkspaceId)?.focus();
+  }
+  if (hadTabFocus) {
+    ([...tabList.children].find(button => button.dataset.tabId === focusedTabId)
+      || [...tabList.children].find(button => button.getAttribute("aria-selected") === "true"))?.focus();
+  }
 
   if (document.activeElement !== address) address.value = state.activeUrl || "";
+  const restoreTabs = byId("restore-tabs");
+  restoreTabs.checked = Boolean(state.workspaces.find(w => w.id === state.activeWorkspaceId)?.restoreTabs);
+  restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials and fragments are removed; query parameters are retained and may be sensitive.";
   byId("back").disabled = !state.tabs.find(t => t.active)?.canGoBack;
   byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
   document.title = state.activeTitle ? state.activeTitle + " — Roomtrail" : "Roomtrail";
@@ -100,14 +115,37 @@ byId("back").addEventListener("click", () => window.browserAPI.back());
 byId("forward").addEventListener("click", () => window.browserAPI.forward());
 byId("reload").addEventListener("click", () => window.browserAPI.reload());
 byId("site-filtering").addEventListener("click", () => window.browserAPI.toggleSiteFiltering());
+byId("close-active-tab").addEventListener("click", () => {
+  const active = latest?.tabs.find(tab => tab.active);
+  if (active) window.browserAPI.closeTab(active.id);
+});
+byId("new-tab").addEventListener("click", () => window.browserAPI.newTab());
+function enableTablistKeyboardNavigation(tablist) {
+  tablist.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const items = [...tablist.querySelectorAll('[role="tab"]')];
+    const currentIndex = items.indexOf(event.target.closest('[role="tab"]'));
+    if (currentIndex < 0 || items.length < 2) return;
+    const nextIndex = event.key === "Home" ? 0
+      : event.key === "End" ? items.length - 1
+        : event.key === "ArrowRight" ? (currentIndex + 1) % items.length
+          : (currentIndex - 1 + items.length) % items.length;
+    event.preventDefault();
+    items[nextIndex].focus();
+    if (nextIndex !== currentIndex) items[nextIndex].click();
+  });
+}
+enableTablistKeyboardNavigation(byId("workspaces"));
+enableTablistKeyboardNavigation(byId("tabs"));
 byId("add-workspace").addEventListener("click", async () => {
   const name = window.prompt("Name this workspace (up to 32 characters):");
   if (name) await window.browserAPI.addWorkspace(name);
 });
+byId("restore-tabs").addEventListener("change", event => window.browserAPI.setRestoreTabs(event.target.checked));
 byId("end-workspace").addEventListener("click", async () => {
   const workspace = latest?.workspaces.find(w => w.id === latest.activeWorkspaceId);
   if (!workspace) return;
-  const confirmed = window.confirm("Clear cookies, cache, and site storage for “" + workspace.name + "”? This signs sites out in this workspace. Other workspaces are not affected.");
+  const confirmed = window.confirm("Clear cookies, cache, site storage, and saved tab addresses for “" + workspace.name + "”? This signs sites out in this workspace. Other workspaces are not affected.");
   if (confirmed) await window.browserAPI.endWorkspace();
 });
 document.addEventListener("keydown", event => {

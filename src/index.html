@@ -29,9 +29,16 @@
         <button class="go-button" type="submit">Go</button>
       </form>
       <button id="site-filtering" class="filter-button" type="button" disabled>Filters on</button>
+      <label class="restore-control" title="Save up to 50 HTTP(S) tab addresses on this device for this workspace. Credentials and fragments are removed; query parameters are retained and may be sensitive."><input id="restore-tabs" type="checkbox"> Restore tabs</label>
       <button id="end-workspace" class="end-button" title="Clear this workspace's browsing data">Clear space</button>
     </div>
-    <div id="tabs" class="tab-row" role="tablist" aria-label="Tabs"></div>
+    <div class="tab-strip">
+      <div id="tabs" class="tab-row" role="tablist" aria-label="Open tabs" aria-orientation="horizontal"></div>
+      <div class="tab-actions">
+        <button id="close-active-tab" class="tab-close" type="button" aria-label="No active tab to close" title="Close active tab" disabled>×</button>
+        <button id="new-tab" class="new-tab" type="button" aria-label="New tab" title="New tab">+</button>
+      </div>
+    </div>
   </header>
   <div id="notice" class="notice" role="status" aria-live="polite">Experimental · site permissions are denied by default</div>
 </body>
