@@ -40,3 +40,12 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Brand clearance and jurisdiction-appropriate terms/privacy disclosures.
 
 GPL licensing permits reuse and redistribution; it does not itself guarantee the software is private or secure.
+
+For public redistribution, publish the installer, its matching release/source directory
+(including SHA-256 manifest), and notices together on the same durable release page
+at no additional charge. Keep the source available while offering the binary;
+neither a pull-request commit nor an expiring CI artifact is a public source mirror.
+The Roomtrail archive includes filters, lockfile and build scripts; the additional
+archives contain the locked MPL packages’ upstream source. Review the exact Electron/
+Chromium and NSIS binaries and plugins for additional covered components and include
+their matching sources, patches and build instructions before public distribution.
