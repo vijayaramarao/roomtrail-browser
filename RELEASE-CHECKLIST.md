@@ -20,7 +20,8 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
 - [ ] Verify broader real-site compatibility and failure states across intended sites.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
-- [ ] Verify migration from an actual prior release with existing user data.
+- [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
+- [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
 - [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.

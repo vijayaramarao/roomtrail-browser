@@ -11,6 +11,11 @@ const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-smoke-"));
+const legacyWorkspaces = [
+  { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"] },
+  { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
+];
+fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(legacyWorkspaces));
 const counts = { pages: 0, trackers: 0 };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
@@ -150,7 +155,9 @@ const diagnostics = [];
   assert.match(legalText, /Electron\/Chromium component credits/, "legal notice should link to Chromium credits");
 
   let state = await cdp.evaluate("window.browserAPI.state()");
-  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off");
+  assert.equal(state.activeWorkspaceId, "legacy-workspace-1", "legacy workspace order should select the first saved workspace");
+  assert.deepEqual(state.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace"], "legacy workspaces should load without loss");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off for legacy workspaces");
   const pageUrl = `http://publisher.example:${server.address().port}/`;
   assert.equal(await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`), true);
   await waitFor(async () => (await metrics()).pages >= 1, "the local test page", app);
@@ -171,6 +178,8 @@ const diagnostics = [];
   assert.equal(paused, true, "toolbar request should pause filtering for the current hostname");
   const afterFilterToggle = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   assert.equal(afterFilterToggle.activeWorkspaceId, state.activeWorkspaceId, "changing filter settings should preserve the active workspace");
+  assert.equal(Array.isArray(afterFilterToggle.workspaces), true, "legacy workspace array should migrate to the current settings envelope");
+  assert.deepEqual(afterFilterToggle.workspaces[0].unprotectedSites, ["already-paused.example"], "legacy filter exceptions should survive migration");
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.siteFilteringPaused, true, "paused state should be visible in browser state");
   process.stdout.write(`Paused state confirmed: ${JSON.stringify(state)}; local request counts: ${JSON.stringify(await metrics())}\n`);
