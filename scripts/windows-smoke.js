@@ -101,6 +101,11 @@ async function metrics() {
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
   return response.json();
 }
+async function pageTargets(debugPort) {
+  const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+  if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
+  return (await response.json()).filter(item => item.type === "page");
+}
 
 let app;
 let cdp;
@@ -189,6 +194,40 @@ const diagnostics = [];
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
+
+  const sourceTabId = state.tabs.find(item => item.active).id;
+  const popupUrl = `http://publisher.example:${server.address().port}/popup-destination`;
+  const targetsBeforePopup = await pageTargets(debugPort);
+  const pagesBeforePopup = (await metrics()).pages;
+  assert.equal(await pageCdp.evaluate(`window.open(${JSON.stringify(popupUrl)}, "_blank") === null`), true, "Chromium should return null when Roomtrail denies the native popup");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.length === 2 && current.tabs.some(item => item.active && item.url === popupUrl);
+  }, "the HTTP popup request to become an ordinary Roomtrail tab", app);
+  await waitFor(async () => (await metrics()).pages > pagesBeforePopup, "the popup destination in its Roomtrail tab", app);
+  const popupTabId = (await cdp.evaluate("window.browserAPI.state()")).tabs.find(item => item.active).id;
+  const targetsAfterPopup = await pageTargets(debugPort);
+  assert.equal(targetsAfterPopup.length, targetsBeforePopup.length + 1, "the popup should add only its Roomtrail tab target, not a separate native-window target");
+  assert.equal(targetsAfterPopup.filter(item => item.url === popupUrl).length, 1, "the popup destination should have exactly one page target");
+  await cdp.evaluate(`window.browserAPI.closeTab(${JSON.stringify(popupTabId)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.length === 1 && current.tabs.some(item => item.id === sourceTabId && item.active);
+  }, "the popup test tab to close", app);
+  await waitFor(async () => (await pageTargets(debugPort)).length === targetsBeforePopup.length, "the popup tab target to close", app);
+
+  const targetsBeforeUnsupported = await pageTargets(debugPort);
+  const tabsBeforeUnsupported = (await cdp.evaluate("window.browserAPI.state()")).tabs.length;
+  const metricsBeforeUnsupported = await metrics();
+  const unsupportedResults = await pageCdp.evaluate(`[
+    window.open("file:///C:/roomtrail-popup-smoke-does-not-exist.txt", "_blank") === null,
+    window.open("mailto:roomtrail-popup-smoke@example.invalid", "_blank") === null
+  ]`);
+  assert.deepEqual(unsupportedResults, [true, true], "denied file: and mailto: popup requests should return null");
+  await pageCdp.evaluate("fetch('/metrics', { cache: 'no-store' }).then(response => response.json())");
+  assert.equal((await cdp.evaluate("window.browserAPI.state()")).tabs.length, tabsBeforeUnsupported, "unsupported popup schemes must not create Roomtrail tabs");
+  assert.deepEqual((await pageTargets(debugPort)).map(item => item.id).sort(), targetsBeforeUnsupported.map(item => item.id).sort(), "unsupported popup schemes must not create page or native-window targets");
+  assert.deepEqual(await metrics(), metricsBeforeUnsupported, "unsupported popup schemes must not request the local fixture");
 
   const paused = await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
   assert.equal(paused, true, "toolbar request should pause filtering for the current hostname");
@@ -287,7 +326,7 @@ const diagnostics = [];
     new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
-  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
+  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
