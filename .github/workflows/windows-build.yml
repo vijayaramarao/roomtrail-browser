@@ -46,13 +46,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Roomtrail-windows-x64-unsigned
-          path: |
-            release/Roomtrail-*-Setup.exe
-            release/source/
-            LICENSE
-            COPYRIGHT.md
-            THIRD_PARTY_NOTICES.md
-            DEPENDENCY_ATTRIBUTIONS.md
-            licenses/
+          path: release/public/*
           if-no-files-found: error
           retention-days: 14

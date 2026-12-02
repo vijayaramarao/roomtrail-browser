@@ -100,3 +100,26 @@ installer, = Path("release").glob("Roomtrail-*-Setup.exe")
 for path in [installer, *sorted(out.glob("*.zip"))]:
     manifest.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
 (out / "SOURCE.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
+
+
+# Flat public assets can be attached unchanged to a versioned GitHub prerelease.
+assets = Path("release/public")
+assets.mkdir(exist_ok=True)
+shutil.copy2(installer, assets / installer.name)
+version = json.loads(Path("package.json").read_text())["version"]
+bundle = assets / f"Roomtrail-{version}-sources.zip"
+with ZipFile(bundle, "w") as archive:
+    for path in sorted(out.iterdir()):
+        archive.write(path, path.name)
+notes = assets / "RELEASE-NOTES.md"
+notes.write_text(
+    f"# Roomtrail {version} — Windows x64 testing prerelease\n\n"
+    "Project maintainer: VijayaRamarao BANDLA.\n\n"
+    f"Source revision: `{revision}`. Unsigned experimental installer; use dummy data. "
+    "No account, payment, automatic updates, or independent security audit. "
+    "The sources ZIP contains the app, notices, build inputs and component archives. "
+    "See README.md in the app source for the five-minute workspace test.\n",
+    encoding="utf-8")
+(assets / "SHA256SUMS.txt").write_text("".join(
+    f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+    for path in (assets / installer.name, bundle, notes)), encoding="utf-8")
