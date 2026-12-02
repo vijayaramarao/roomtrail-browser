@@ -40,3 +40,31 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Brand clearance and jurisdiction-appropriate terms/privacy disclosures.
 
 GPL licensing permits reuse and redistribution; it does not itself guarantee the software is private or secure.
+
+The public asset set pairs the installer with its exact Roomtrail source, lockfile,
+build scripts, upstream MPL package sources, Electron recipes/patches and pinned
+Chromium FFmpeg source (including generated codec configurations). Chromium-DEPS
+and Electron DEPS record the revision chain; this is not a full Chromium checkout.
+
+[Windows build evidence](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46970308179/job/143782777869)
+shows NSIS 3.0.4.1, nsis-resources 3.4.1 and `-XSetCompressor zlib` for the
+installer stub. Do not confuse the stub compressor with the app payload codec.
+The source bundle includes the installed templates, original builder debug output
+and a hash inventory of the builder cache. Cache presence alone does not prove
+a plugin was embedded. Before binary redistribution, map embedded third-party
+plugins and payload decompressor to the applicable notices and source revisions.
+Review Electron’s Windows codec configuration and any other covered libraries
+against the distributed binary; the Chromium credits alone do not identify flags.
+
+## Publishing a free testing prerelease
+
+Use a reviewed release commit on main, not a PR merge ref. Run Windows build
+via workflow_dispatch at that revision. Only after the component review is
+complete and the workflow passes, download and extract its artifact. Compare
+the revision in RELEASE-NOTES.md to the release tag and verify every entry
+in SHA256SUMS.txt (PowerShell: Get-FileHash -Algorithm SHA256 <file>).
+Create a GitHub **prerelease** for that exact tag, use RELEASE-NOTES.md for
+the description, and attach all four files unchanged. Do not replace assets
+in-place: use another tag for another candidate. Check the versioned release
+URL and all assets in a signed-out browser. Until then direct testers to the
+public source ZIP in README, not an expiring Actions download.
