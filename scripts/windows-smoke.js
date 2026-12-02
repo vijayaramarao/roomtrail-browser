@@ -114,6 +114,7 @@ const diagnostics = [];
   app = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
+    "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
     `--user-data-dir=${userDataDir}`
@@ -267,7 +268,26 @@ const diagnostics = [];
   clearCdp = await cdpFor(clearCheckTarget);
   assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), null, "Clear space should remove local storage");
   assert.equal(await clearCdp.evaluate("document.cookie"), "", "Clear space should remove cookies");
-  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage.\n");
+  const permissionUrl = `http://localhost:${server.address().port}/permissions`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
+  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the local permission test page", app);
+  assert.equal(await clearCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
+  assert.equal(await clearCdp.evaluate("typeof Notification.requestPermission"), "function", "Notification permission API should be available");
+  const notificationPermission = await clearCdp.evaluate(`Promise.race([
+    Notification.requestPermission(),
+    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
+  ])`);
+  assert.equal(notificationPermission, "denied", "notification permission requests should be denied without prompting");
+  assert.equal(await clearCdp.evaluate("typeof navigator.mediaDevices?.getUserMedia"), "function", "media permission API should be available");
+  const mediaPermission = await clearCdp.evaluate(`Promise.race([
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+      stream.getTracks().forEach(track => track.stop());
+      return "granted";
+    }, error => error.name),
+    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
+  ])`);
+  assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
+  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
