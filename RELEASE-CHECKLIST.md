@@ -21,6 +21,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Verify broader real-site compatibility and failure states across intended sites.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
+- [x] Workspace/tab controls support arrow-key navigation; tabs and close-active control have separate accessible names and no nested interactive elements.
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
 - [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
