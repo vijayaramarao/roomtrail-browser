@@ -40,11 +40,11 @@ function render(state) {
   siteFiltering.setAttribute("aria-label", !state.protectionEnabled
     ? "Content filtering is unavailable"
     : !state.activeHostname ? "No website selected for filtering control"
-      : `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering on ${state.activeHostname}`);
+      : `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering on ${state.activeHostname}, including third-party page requests`);
   siteFiltering.title = !state.protectionEnabled
     ? "Bundled filter rules are unavailable; browsing is unprotected."
     : state.activeHostname
-      ? `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering for ${state.activeHostname} in this workspace. The page reloads when changed.`
+      ? `${state.siteFilteringPaused ? "Resume" : "Pause"} filtering for ${state.activeHostname} in this workspace. While paused, requests from pages on this hostname—including third-party requests—are not filtered. The page reloads when changed.`
       : "Navigate to a website to control filtering for that hostname.";
   siteFiltering.classList.toggle("paused", state.siteFilteringPaused);
   const workspaces = byId("workspaces");

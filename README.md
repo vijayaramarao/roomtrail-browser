@@ -15,7 +15,7 @@ npm start
 
 It has tabs/navigation, persistent workspaces with separate Chromium storage partitions, per-workspace data clearing, website permissions denied by default, and a save-location prompt before downloads are written. Optional tab restoration is off by default and enabled per workspace; up to 50 sanitized HTTP(S) addresses stay on-device. Credentials and fragments are removed, while query strings are retained and can be sensitive. Opting out or clearing a workspace deletes its saved addresses. Core workspace, tab, and cookie-separation flows passed an isolated smoke test, but this is not a security audit or full compatibility test.
 
-**Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules, with a per-host pause/resume control scoped to the current workspace. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
+**Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules, with a per-host pause/resume control scoped to the current workspace; pausing also allows third-party requests made by pages on that hostname. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
 
 ## Privacy status
 
