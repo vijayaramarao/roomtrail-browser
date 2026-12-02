@@ -37,6 +37,8 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 
 Help us improve Roomtrail: tell us what felt clear or confusing, which sites or workflows break, and how setup works on your Windows version. Open an issue for bugs or usability feedback; use pull requests for code and documentation. We especially welcome real-install/upgrade testing, site-compatibility reports, accessibility improvements, and security review. Start with [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues), the [contribution guide](CONTRIBUTING.md), or the [security policy](SECURITY.md). Please use dummy data and never post credentials, browsing history, or private client information.
 
+Join the [Roomtrail Discord](https://discord.gg/VBMCheh7n) for community questions and discussion. Report vulnerabilities privately through [GitHub](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new), not in Discord.
+
 ## Status
 
 Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work, [LEGAL_REVIEW.md](LEGAL_REVIEW.md) for the repository attribution/compliance review, and [SECURITY.md](SECURITY.md) for vulnerability reporting and update status.
