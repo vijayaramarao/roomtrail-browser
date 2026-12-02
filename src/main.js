@@ -149,7 +149,7 @@ class BrowserApp {
     workspace.unprotectedSites = paused
       ? workspace.unprotectedSites.filter(host => host !== site)
       : [...workspace.unprotectedSites, site];
-    saveWorkspaces(this.workspaces);
+    saveWorkspaces(this.workspaces, this.activeWorkspaceId);
     this.sendState();
     tab.view.webContents.reload();
     return true;

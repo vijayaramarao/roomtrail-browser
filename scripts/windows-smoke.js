@@ -169,6 +169,8 @@ const diagnostics = [];
 
   const paused = await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
   assert.equal(paused, true, "toolbar request should pause filtering for the current hostname");
+  const afterFilterToggle = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(afterFilterToggle.activeWorkspaceId, state.activeWorkspaceId, "changing filter settings should preserve the active workspace");
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.siteFilteringPaused, true, "paused state should be visible in browser state");
   process.stdout.write(`Paused state confirmed: ${JSON.stringify(state)}; local request counts: ${JSON.stringify(await metrics())}\n`);
