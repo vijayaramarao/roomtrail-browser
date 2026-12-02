@@ -49,3 +49,13 @@ The Roomtrail archive includes filters, lockfile and build scripts; the addition
 archives contain the locked MPL packages’ upstream source. Review the exact Electron/
 Chromium and NSIS binaries and plugins for additional covered components and include
 their matching sources, patches and build instructions before public distribution.
+
+The bundle includes Electron’s tagged build recipes, DEPS and patch sets, and
+the installed electron-builder NSIS templates. Neither is a full downstream
+source tree. In particular, the shipped Chromium credits list FFmpeg; resolve
+the Chromium revision from Electron DEPS, then Chromium’s FFmpeg pin, and retain
+that source with the applicable patches and Windows codec build configuration.
+The NSIS license matrix distinguishes the CPL-licensed LZMA module from zlib
+and bzip2. Identify the actual stub, compression module and third-party plugins
+in the builder’s Windows tool cache/build log; retain their matching source
+where required. Do not infer enabled codecs or installed plugins from credits.

@@ -4,9 +4,10 @@ import hashlib
 import json
 import re
 import subprocess
+import shutil
 from pathlib import Path
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 out = Path("release/source")
 out.mkdir(parents=True, exist_ok=True)
@@ -36,6 +37,25 @@ for location, package in json.loads(Path("package-lock.json").read_text())["pack
                 raise ValueError(f"Damaged source archive: {archive}")
         sources[repo, commit] = archive.name
     manifest.append(f"{name}@{package['version']} {repo} {sources[repo, commit]}")
+
+# The Electron tree supplies its build recipes, Chromium pins and patch sets.
+electron = json.loads(Path("node_modules/electron/package.json").read_text())["version"]
+electron_source = out / f"electron-v{electron}.zip"
+with urlopen(f"https://github.com/electron/electron/archive/refs/tags/v{electron}.zip") as response:
+    with electron_source.open("wb") as target:
+        shutil.copyfileobj(response, target)
+with ZipFile(electron_source) as snapshot:
+    if not any(name.endswith("/DEPS") for name in snapshot.namelist()):
+        raise ValueError("Electron archive missing dependency pins")
+
+# These are the installer build inputs actually installed by npm ci.
+templates = Path("node_modules/app-builder-lib/templates/nsis")
+if not (templates / "installer.nsi").is_file():
+    raise ValueError("Installed electron-builder NSIS templates missing")
+with ZipFile(out / "nsis-templates.zip", "w", ZIP_DEFLATED) as archive:
+    for path in sorted(templates.rglob("*")):
+        if path.is_file():
+            archive.write(path, path.relative_to(templates.parent))
 
 installer, = Path("release").glob("Roomtrail-*-Setup.exe")
 for path in [installer, *sorted(out.glob("*.zip"))]:
