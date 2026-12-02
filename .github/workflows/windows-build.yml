@@ -34,8 +34,9 @@ jobs:
         env:
           DEBUG: electron-builder
         run: npm run dist:win
-- [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
-- [x] Verify NSIS uninstall retains representative pre-existing workspace configuration and profile data by default on an isolated Windows runner; document that manual profile removal is required to delete it.
+      - name: Include corresponding source and license notices
+        run: python scripts/windows-source.py
+      - name: Install, upgrade, uninstall, and retain existing profile
         shell: pwsh
         run: ./scripts/windows-installer-smoke.ps1
       - name: Smoke-test packaged browser on a local fixture
