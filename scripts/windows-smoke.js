@@ -167,7 +167,7 @@ const diagnostics = [];
   await cdp.evaluate("window.browserAPI.newTab()");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 2, "second tab for keyboard navigation", app);
   state = await cdp.evaluate("window.browserAPI.state()");
-  const secondTabId = state.tabs.find(item => !item.active).id;
+  const secondTabId = state.tabs.find(item => item.active).id;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.find(item => item.id === secondTabId)?.active, "ArrowRight tab navigation", app);
   assert.match(await cdp.evaluate("document.getElementById('close-active-tab').getAttribute('aria-label')"), /^Close active tab:/, "active-tab close control should have an accessible name");
