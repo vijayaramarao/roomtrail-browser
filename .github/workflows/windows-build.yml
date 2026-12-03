@@ -36,6 +36,8 @@ jobs:
         env:
           DEBUG: electron-builder
         run: npm run dist:win
+      - name: Check localhost navigation failure and recovery states
+        run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Include corresponding source and license notices
         run: python scripts/windows-source.py
       - name: Install, upgrade, uninstall, and retain existing profile
@@ -43,8 +45,6 @@ jobs:
         run: ./scripts/windows-installer-smoke.ps1
       - name: Smoke-test packaged browser on a local fixture
         run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Check localhost navigation failure and recovery states
-        run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Store installer for evaluation
         id: upload
         uses: actions/upload-artifact@v7
