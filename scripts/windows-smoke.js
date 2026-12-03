@@ -26,7 +26,7 @@ const legacyWorkspaces = [
   { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"], restoreTabs: true, savedTabs: [], selectedTab: 1 },
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
 ];
-const counts = { pages: 0, trackers: 0, toolbarCsp: 0 };
+const counts = { pages: 0, trackers: 0, toolbarCsp: 0, clearHttpCache: { active: 0, separate: 0 } };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -45,13 +45,28 @@ const server = http.createServer((req, res) => {
     res.end("window.roomtrailRemoteScriptRan = true;");
     return;
   }
+  if (req.url.startsWith("/clear-http-cache?workspace=")) {
+    const workspace = new URL(req.url, "http://localhost").searchParams.get("workspace");
+    if (workspace !== "active" && workspace !== "separate") {
+      res.writeHead(400, { "content-type": "text/plain", "cache-control": "no-store" });
+      res.end("invalid workspace");
+      return;
+    }
+    counts.clearHttpCache[workspace]++;
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "public, max-age=3600" });
+    res.end(`roomtrail-${workspace}-http-cache`);
+    return;
+  }
   counts.pages++;
   const trackerUrl = `http://pixel.quantserve.com:${server.address().port}/collect.js`;
   const seedScript = req.url.startsWith("/restore?")
     ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
     : req.url === "/crash-privacy" ? crashFixtureScript : "";
+  const trackerScript = req.url.startsWith("/clear-storage") || req.url === "/check-after-clear"
+    ? ""
+    : `<script src="${trackerUrl}"></script>`;
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
-  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}<script src="${trackerUrl}"></script>`);
+  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}${trackerScript}`);
 });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -122,6 +137,53 @@ async function pageTargets(debugPort) {
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
   return (await response.json()).filter(item => item.type === "page");
 }
+
+const clearStorageSeedExpression = workspace => `(async () => {
+  const workspace = ${JSON.stringify(workspace)};
+  localStorage.setItem("roomtrailSmoke", workspace);
+  document.cookie = "roomtrailSmoke=" + workspace + "; Path=/; SameSite=Strict";
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open("roomtrail-clear-smoke", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("markers");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction("markers", "readwrite");
+      transaction.objectStore("markers").put(workspace, "workspace");
+      transaction.oncomplete = () => { database.close(); resolve(); };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  });
+  const cache = await caches.open("roomtrail-clear-smoke");
+  await cache.put("/clear-cache-storage-entry", new Response(workspace));
+  const httpCacheUrl = "/clear-http-cache?workspace=" + workspace;
+  await fetch(httpCacheUrl, { cache: "reload" });
+  await fetch(httpCacheUrl, { cache: "force-cache" });
+  return true;
+})()`;
+
+const clearStorageSnapshotExpression = `(async () => {
+  const databaseNames = (await indexedDB.databases()).map(item => item.name);
+  const hasIndexedDB = databaseNames.includes("roomtrail-clear-smoke");
+  const indexedDBValue = hasIndexedDB ? await new Promise((resolve, reject) => {
+    const request = indexedDB.open("roomtrail-clear-smoke");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction("markers");
+      const get = transaction.objectStore("markers").get("workspace");
+      get.onsuccess = () => { database.close(); resolve(get.result || null); };
+      get.onerror = () => reject(get.error);
+    };
+  }) : null;
+  const cache = await caches.open("roomtrail-clear-smoke");
+  return {
+    localStorage: localStorage.getItem("roomtrailSmoke"),
+    cookie: document.cookie,
+    indexedDB: indexedDBValue,
+    cacheStorage: await cache.match("/clear-cache-storage-entry").then(response => response?.text() || null)
+  };
+})()`;
 
 function containsCrashMarker(value) {
   const buffer = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
@@ -710,36 +772,94 @@ async function stopApp(child) {
   assert.deepEqual(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs, [], "opt-out should delete saved addresses");
 
   await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
-  const clearAddress = `http://dummy-clear-user:dummy-clear-password@publisher.example:${server.address().port}/restore?dummy-clear-token=value#dummy-clear-fragment`;
+  const clearAddress = `http://localhost:${server.address().port}/clear-storage?workspace=active`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearAddress)})`);
   const clearTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url.includes("/restore?dummy-clear-token=value")) || null;
+    return (await response.json()).find(item => item.type === "page" && item.url === clearAddress) || null;
   }, "the tab with fixture site data", app);
   clearCdp = await cdpFor(clearTarget);
-  await waitFor(async () => await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')").catch(() => null) === "present", "fixture storage to be written", app);
-  assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), "present");
-  assert.match(await clearCdp.evaluate("document.cookie"), /roomtrailSmoke=present/);
+  await clearCdp.evaluate(clearStorageSeedExpression("active"));
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "active",
+    cookie: "roomtrailSmoke=active",
+    indexedDB: "active",
+    cacheStorage: "active"
+  }, "the active workspace should contain every seeded store before Clear space");
+  assert.equal((await metrics()).clearHttpCache.active, 1, "the active workspace's second fetch should use Chromium's HTTP cache");
+
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  const activeWorkspaceId = stored.activeWorkspaceId;
+  const workspaceConfig = workspace => ({
+    id: workspace.id,
+    name: workspace.name,
+    partition: workspace.partition,
+    unprotectedSites: workspace.unprotectedSites,
+    restoreTabs: workspace.restoreTabs
+  });
+  const workspaceConfigBeforeClear = stored.workspaces.map(workspaceConfig);
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace", app);
+  const separateAddress = `http://localhost:${server.address().port}/clear-storage?workspace=separate`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(separateAddress)})`);
+  const separateTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url === separateAddress) || null;
+  }, "the separate workspace storage fixture", app);
+  const separateCdp = await cdpFor(separateTarget);
+  await separateCdp.evaluate(clearStorageSeedExpression("separate"));
+  assert.deepEqual(await separateCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "separate",
+    cookie: "roomtrailSmoke=separate",
+    indexedDB: "separate",
+    cacheStorage: "separate"
+  }, "the separate workspace should contain independently seeded stores");
+  assert.equal((await metrics()).clearHttpCache.separate, 1, "the separate workspace's second fetch should use its HTTP cache");
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace before Clear space", app);
 
   await cdp.evaluate("window.browserAPI.endWorkspace()");
   await waitFor(async () => {
     const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
     return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.length === 0;
   }, "saved addresses cleared by Clear space", app);
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(stored.activeWorkspaceId, activeWorkspaceId, "Clear space should preserve the selected workspace");
+  assert.deepEqual(stored.workspaces.map(workspaceConfig), workspaceConfigBeforeClear, "Clear space should preserve workspace configuration");
   const pagesBeforeClearCheck = (await metrics()).pages;
-  const clearCheckUrl = `http://publisher.example:${server.address().port}/check-after-clear`;
+  const clearCheckUrl = `http://localhost:${server.address().port}/check-after-clear`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearCheckUrl)})`);
   await waitFor(async () => (await metrics()).pages > pagesBeforeClearCheck, "page load after Clear space", app);
   const clearCheckTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url.includes("/check-after-clear")) || null;
+    return (await response.json()).find(item => item.type === "page" && item.url === clearCheckUrl) || null;
   }, "the post-clear test page", app);
   clearCdp.close();
   clearCdp = await cdpFor(clearCheckTarget);
-  assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), null, "Clear space should remove local storage");
-  assert.equal(await clearCdp.evaluate("document.cookie"), "", "Clear space should remove cookies");
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: null,
+    cookie: "",
+    indexedDB: null,
+    cacheStorage: null
+  }, "Clear space should remove cookies, local storage, IndexedDB, and Cache Storage from the active workspace");
+  await clearCdp.evaluate('fetch("/clear-http-cache?workspace=active", { cache: "force-cache" }).then(response => response.text())');
+  assert.equal((await metrics()).clearHttpCache.active, 2, "Clear space should remove the active workspace's HTTP cache");
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace after Clear space", app);
+  assert.deepEqual(await separateCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "separate",
+    cookie: "roomtrailSmoke=separate",
+    indexedDB: "separate",
+    cacheStorage: "separate"
+  }, "Clear space should not affect a separate workspace's cookies or site storage");
+  await separateCdp.evaluate('fetch("/clear-http-cache?workspace=separate", { cache: "force-cache" }).then(response => response.text())');
+  assert.equal((await metrics()).clearHttpCache.separate, 1, "Clear space should not affect a separate workspace's HTTP cache");
+  separateCdp.close();
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the cleared workspace after isolation checks", app);
   const permissionUrl = `http://localhost:${server.address().port}/permissions`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
   await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the local permission test page", app);
@@ -829,7 +949,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, Cache Storage, and HTTP cache while preserving workspace configuration and a separately seeded workspace; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
