@@ -108,8 +108,10 @@ async function pageTargets(debugPort) {
 }
 async function dispatchControlShortcut(target, key, code, shift = false) {
   const modifiers = shift ? 10 : 2;
-  await target.command("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers });
-  await target.command("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
+  const windowsVirtualKeyCode = code === "Equal" ? 187 : code === "Minus" ? 189 : 48;
+  const params = { key, code, modifiers, windowsVirtualKeyCode };
+  await target.command("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params });
+  await target.command("Input.dispatchKeyEvent", { type: "keyUp", ...params });
 }
 
 async function assertToolbarSemantics(cdp) {
@@ -288,6 +290,7 @@ const diagnostics = [];
 
   const zoomTabId = state.tabs.find(item => item.active).id;
   const zoomUrl = state.activeUrl;
+  await cdp.command("Page.bringToFront");
   await cdp.evaluate("document.getElementById('address').focus()");
   await dispatchControlShortcut(cdp, "+", "Equal", true);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus zoom from toolbar focus", app);
@@ -295,6 +298,7 @@ const diagnostics = [];
   await dispatchControlShortcut(cdp, "0", "Digit0");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 reset from toolbar focus", app);
 
+  await pageCdp.command("Page.bringToFront");
   await pageCdp.evaluate("document.getElementById('zoom-focus').focus()");
   await dispatchControlShortcut(pageCdp, "+", "Equal", true);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus page zoom", app);
