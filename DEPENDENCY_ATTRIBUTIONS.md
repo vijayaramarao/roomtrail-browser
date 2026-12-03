@@ -20,7 +20,6 @@ Generated from the locked npm dependency graph in [`package-lock.json`](package-
 | `@ghostery/adblocker-electron-preload` | `2.20.3` | MPL-2.0 | [upstream](https://github.com/ghostery/adblocker) | Runtime |
 | `@ghostery/adblocker-extended-selectors` | `2.20.3` | MPL-2.0 | [upstream](https://github.com/ghostery/adblocker) | Runtime |
 | `@ghostery/url-parser` | `1.3.1` | MPL-2.0 | [upstream](https://github.com/ghostery/url-parser) | Runtime |
-| `@isaacs/fs-minipass` | `4.0.1` | ISC | [upstream](https://github.com/npm/fs-minipass) | Build/dev |
 | `@isaacs/nonrecursive-glob-match` | `1.1.0` | BlueOak-1.0.0 | [upstream](https://www.npmjs.com/package/@isaacs/nonrecursive-glob-match) | Build/dev |
 | `@malept/cross-spawn-promise` | `2.0.0` | Apache-2.0 | [upstream](https://github.com/malept/cross-spawn-promise) | Build/dev |
 | `@malept/flatpak-bundler` | `0.4.0` | MIT | [upstream](https://github.com/malept/flatpak-bundler) | Build/dev |
@@ -72,7 +71,6 @@ Generated from the locked npm dependency graph in [`package-lock.json`](package-
 | `cacheable-request` | `7.0.4` | MIT | [upstream](https://www.npmjs.com/package/cacheable-request) | Build/dev |
 | `call-bind-apply-helpers` | `1.0.2` | MIT | [upstream](https://github.com/ljharb/call-bind-apply-helpers) | Build/dev |
 | `chalk` | `4.1.2` | MIT | [upstream](https://www.npmjs.com/package/chalk) | Build/dev |
-| `chownr` | `3.0.0` | BlueOak-1.0.0 | [upstream](https://github.com/isaacs/chownr) | Build/dev |
 | `chromium-pickle-js` | `0.2.0` | MIT | [upstream](https://github.com/electron/node-chromium-pickle-js) | Build/dev |
 | `ci-info` | `4.3.1` | MIT | [upstream](https://github.com/watson/ci-info) | Build/dev |
 | `ci-info` | `4.5.0` | MIT | [upstream](https://github.com/watson/ci-info) | Build/dev |
@@ -189,8 +187,6 @@ Generated from the locked npm dependency graph in [`package-lock.json`](package-
 | `mimic-response` | `3.1.0` | MIT | [upstream](https://www.npmjs.com/package/mimic-response) | Build/dev |
 | `minimatch` | `11.0.10` | BlueOak-1.0.0 | [upstream](https://github.com/isaacs/minimatch) | Build/dev |
 | `minimist` | `1.2.8` | MIT | [upstream](https://github.com/minimistjs/minimist) | Build/dev |
-| `minipass` | `7.1.3` | BlueOak-1.0.0 | [upstream](https://github.com/isaacs/minipass) | Build/dev |
-| `minizlib` | `3.1.0` | MIT | [upstream](https://github.com/isaacs/minizlib) | Build/dev |
 | `mkdirp` | `0.5.6` | MIT | [upstream](https://github.com/substack/node-mkdirp) | Build/dev |
 | `ms` | `2.1.3` | MIT | [upstream](https://www.npmjs.com/package/ms) | Runtime |
 | `node-abi` | `4.43.0` | MIT | [upstream](https://github.com/electron/node-abi) | Build/dev |
@@ -252,7 +248,7 @@ Generated from the locked npm dependency graph in [`package-lock.json`](package-
 | `strip-ansi` | `6.0.1` | MIT | [upstream](https://www.npmjs.com/package/strip-ansi) | Build/dev |
 | `sumchecker` | `3.0.1` | Apache-2.0 | [upstream](https://github.com/malept/sumchecker) | Runtime |
 | `supports-color` | `7.2.0` | MIT | [upstream](https://www.npmjs.com/package/supports-color) | Build/dev |
-| `tar` | `7.5.24` | BlueOak-1.0.0 | [upstream](https://github.com/isaacs/node-tar) | Build/dev |
+| `tar` | `8.0.4` | BlueOak-1.0.0 | [upstream](https://github.com/isaacs/node-tar) | Build/dev |
 | `temp` | `0.9.4` | MIT | [upstream](https://github.com/bruce/node-temp) | Build/dev |
 | `temp-file` | `3.4.0` | MIT | [upstream](https://www.npmjs.com/package/temp-file) | Build/dev |
 | `tiny-async-pool` | `1.3.0` | MIT | [upstream](https://www.npmjs.com/package/tiny-async-pool) | Build/dev |
@@ -282,7 +278,6 @@ Generated from the locked npm dependency graph in [`package-lock.json`](package-
 | `xmlbuilder` | `15.1.1` | MIT | [upstream](https://github.com/oozcitak/xmlbuilder-js) | Build/dev |
 | `y18n` | `5.0.8` | ISC | [upstream](https://www.npmjs.com/package/y18n) | Build/dev |
 | `yallist` | `4.0.0` | ISC | [upstream](https://github.com/isaacs/yallist) | Build/dev |
-| `yallist` | `5.0.0` | BlueOak-1.0.0 | [upstream](https://github.com/isaacs/yallist) | Build/dev |
 | `yargs` | `17.7.3` | MIT | [upstream](https://github.com/yargs/yargs) | Build/dev |
 | `yargs-parser` | `21.1.1` | ISC | [upstream](https://github.com/yargs/yargs-parser) | Build/dev |
 | `yocto-queue` | `0.1.0` | MIT | [upstream](https://www.npmjs.com/package/yocto-queue) | Build/dev |

@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+const dns = require("node:dns").promises;
+const fs = require("node:fs");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const readline = require("node:readline/promises");
+const { spawn, execFileSync } = require("node:child_process");
+const { isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
+
+function usage() {
+  return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> <public-hostname> [public-hostname ...]";
+}
+
+function parseArgs(argv) {
+  const args = [...argv];
+  const appPath = args.shift();
+  let revision;
+  let output;
+  const sites = [];
+  while (args.length) {
+    const arg = args.shift();
+    if (arg === "--revision" && args.length) revision = args.shift();
+    else if (arg === "--output" && args.length) output = args.shift();
+    else if (arg.startsWith("--")) throw new Error("unknown option");
+    else sites.push(normalizePublicHostname(arg));
+  }
+  if (!appPath || !revision || !output || !sites.length) throw new Error(usage());
+  normalizeRevision(revision);
+  if (sites.length > 10) throw new Error("at most 10 sites may be tested in one run");
+  return { appPath: path.resolve(appPath), output: path.resolve(output), revision, sites: [...new Set(sites)] };
+}
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function freePort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.listen(0, "127.0.0.1", resolve).once("error", reject));
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+async function waitFor(check, description, app, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (app.exitCode !== null) throw new Error(`Roomtrail exited while waiting for ${description}`);
+    const value = await check();
+    if (value) return value;
+    await delay(250);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+async function requirePublicResolution(hostname) {
+  const addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+  if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error("site did not resolve only to public addresses");
+}
+async function allowedHostnamesFor(hostname) {
+  const alternate = hostname.startsWith("www.") ? hostname.slice(4) : `www.${hostname}`;
+  await requirePublicResolution(hostname);
+  const allowed = new Set([hostname]);
+  try {
+    await requirePublicResolution(alternate);
+    allowed.add(alternate);
+  } catch (error) {
+    if (!["ENOTFOUND", "ENODATA"].includes(error?.code)) throw error;
+  }
+  return allowed;
+}
+async function waitForSettledSite(cdp, app, allowedHostnames, description) {
+  const settleAfter = Date.now() + 3000;
+  let stableChecks = 0;
+  return waitFor(async () => {
+    const state = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
+    const activeTab = state?.tabs?.find(tab => tab.active);
+    if (!state || !allowedHostnames.has(state.activeHostname) || activeTab?.loading || Date.now() < settleAfter) {
+      stableChecks = 0;
+      return null;
+    }
+    stableChecks++;
+    return stableChecks >= 4 ? state : null;
+  }, description, app);
+}
+async function connect(target) {
+  if (typeof WebSocket !== "function") throw new Error("Node WebSocket support is unavailable");
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  const pending = new Map();
+  let nextId = 1;
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error("CDP command failed"));
+    else resolve(message.result);
+  });
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", () => reject(new Error("Could not connect to Roomtrail")), { once: true });
+  });
+  return {
+    evaluate(expression) {
+      const id = nextId++;
+      const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
+      return result.then(response => response.result?.value);
+    },
+    close() { socket.close(); }
+  };
+}
+async function choose(rl, prompt, choices) {
+  while (true) {
+    const answer = (await rl.question(`${prompt} [${choices.join("/")}] `)).trim().toLowerCase();
+    if (choices.includes(answer)) return answer;
+    process.stdout.write("Please enter one of the listed values.\n");
+  }
+}
+
+let app;
+let cdp;
+let userDataDir;
+let rl;
+(async () => {
+  if (process.platform !== "win32") throw new Error("This manual workflow must run on Windows");
+  const options = parseArgs(process.argv.slice(2));
+  if (!fs.existsSync(options.appPath)) throw new Error("Packaged Roomtrail executable not found");
+  if (fs.existsSync(options.output)) throw new Error("Output report already exists; choose a new file");
+  userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-real-sites-"));
+  const debugPort = await freePort();
+  app = spawn(options.appPath, [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`], { stdio: "ignore", windowsHide: false });
+  app.on("error", () => {});
+  const target = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail") || null;
+  }, "Roomtrail", app);
+  cdp = await connect(target);
+  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "Roomtrail controls", app);
+  rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  process.stdout.write("Use only public sites and dummy data. Do not sign in, submit forms, or visit private/account pages.\n");
+  const results = [];
+  for (const hostname of options.sites) {
+    const allowedHostnames = await allowedHostnamesFor(hostname);
+    process.stdout.write(`\nTesting ${hostname} with filters on. Inspect only its public homepage in Roomtrail.\n`);
+    await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(`https://${hostname}/`)})`);
+    const state = await waitForSettledSite(cdp, app, allowedHostnames, "the selected public hostname or its validated www redirect to settle");
+    if (!state.protectionEnabled || state.siteFilteringPaused) throw new Error("filtering is not confirmed on for the selected site");
+    const errorCode = safeErrorCode(state.activeError);
+    const outcome = await choose(rl, "Did your chosen key content/action work with filters on?", ["works", "breaks", "unclear"]);
+    let pauseFixed = "not-tested";
+    if (outcome === "breaks") {
+      process.stdout.write("Pausing filtering for this hostname and reloading. This allows its third-party requests.\n");
+      if (await cdp.evaluate("window.browserAPI.toggleSiteFiltering()") !== true) throw new Error("could not confirm filtering pause");
+      const pausedState = await waitForSettledSite(cdp, app, new Set([state.activeHostname]), "the paused-filter reload to settle");
+      if (!pausedState.protectionEnabled || !pausedState.siteFilteringPaused) throw new Error("filtering pause was not confirmed");
+      pauseFixed = await choose(rl, "Did pausing filters fix the breakage?", ["yes", "no", "unclear"]);
+      if (await cdp.evaluate("window.browserAPI.toggleSiteFiltering()") !== true) throw new Error("could not request filtering restore");
+      const restoredState = await waitForSettledSite(cdp, app, new Set([state.activeHostname]), "the restored-filter reload to settle");
+      if (!restoredState.protectionEnabled || restoredState.siteFilteringPaused) throw new Error("filtering restore was not confirmed");
+    }
+    results.push({ hostname: state.activeHostname, errorCode, outcome, pauseFixed });
+  }
+  const report = renderReport({ revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results });
+  fs.mkdirSync(path.dirname(options.output), { recursive: true });
+  fs.writeFileSync(options.output, report, { encoding: "utf8", flag: "wx" });
+  process.stdout.write("Sanitized compatibility report written. Review it before sharing.\n");
+})().catch(() => {
+  process.stderr.write("Real-site report failed. See the manual workflow documentation and retry.\n");
+  process.exitCode = 1;
+}).finally(cleanup);
+
+function cleanup() {
+  rl?.close();
+  cdp?.close();
+  if (app && app.exitCode === null) {
+    try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  }
+  if (userDataDir) {
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); }
+    catch { process.stderr.write("Temporary profile cleanup failed. Remove the Roomtrail real-site test profile from the system temp directory.\n"); }
+    userDataDir = undefined;
+  }
+}
+process.once("SIGINT", () => { cleanup(); process.exit(130); });
+process.once("SIGTERM", () => { cleanup(); process.exit(143); });

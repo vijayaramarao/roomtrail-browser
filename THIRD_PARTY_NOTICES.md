@@ -22,7 +22,7 @@ These tools are used to make or verify development packages and are not Roomtrai
 
 - `electron-builder` 26.18.0, MIT: <https://github.com/electron-userland/electron-builder/tree/v26.18.0>.
 - NSIS 3.0.4.1, used by electron-builder to create the Windows installer. NSIS contributors’ source and components use different terms: the main NSIS code and zlib module use the zlib/libpng license, bzip2 uses its own license, and the LZMA module uses Common Public License 1.0. The complete upstream matrix source is bundled at [`licenses/NSIS-LICENSES.wiki`](licenses/NSIS-LICENSES.wiki); the authoritative/current version is <https://nsis.sourceforge.io/License>. Review the exact installer build before distribution.
-- GitHub Actions `actions/checkout@v4`, `actions/setup-node@v4`, and `actions/upload-artifact@v4`, each published under MIT; sources: <https://github.com/actions/checkout>, <https://github.com/actions/setup-node>, and <https://github.com/actions/upload-artifact>.
+- GitHub Actions `actions/checkout@v7`, `actions/setup-node@v7`, and `actions/upload-artifact@v7`, each published under MIT; sources: <https://github.com/actions/checkout>, <https://github.com/actions/setup-node>, and <https://github.com/actions/upload-artifact>.
 - The complete npm build/dev dependency inventory and declared license metadata are in [`DEPENDENCY_ATTRIBUTIONS.md`](DEPENDENCY_ATTRIBUTIONS.md); the exact versions are locked in [`package-lock.json`](package-lock.json).
 
 ## Other assets

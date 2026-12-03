@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; style-src-attr 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; connect-src 'none'; img-src 'none'; media-src 'none'; font-src 'none'; manifest-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#11130f">
   <title>Roomtrail</title>
@@ -23,13 +23,15 @@
       <button id="back" class="nav-button" title="Back" aria-label="Back">‹</button>
       <button id="forward" class="nav-button" title="Forward" aria-label="Forward">›</button>
       <button id="reload" class="nav-button" title="Reload" aria-label="Reload">↻</button>
+      <span id="zoom-level" class="zoom-level" title="Page zoom">Zoom 100%</span>
+      <span id="zoom-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>
       <form id="address-form" class="address-wrap">
         <span class="search-symbol" aria-hidden="true">⌕</span>
         <input id="address" aria-label="Address or search" placeholder="Search or enter address" spellcheck="false" autocomplete="off">
         <button class="go-button" type="submit">Go</button>
       </form>
       <button id="site-filtering" class="filter-button" type="button" disabled>Filters on</button>
-      <label class="restore-control" title="Save up to 50 HTTP(S) tab addresses on this device for this workspace. Credentials and fragments are removed; query parameters are retained and may be sensitive."><input id="restore-tabs" type="checkbox"> Restore tabs</label>
+      <label class="restore-control" title="Save up to 50 HTTP(S) tab addresses on this device for this workspace. Credentials, query parameters, and fragments are removed."><input id="restore-tabs" type="checkbox"> Restore tabs</label>
       <button id="end-workspace" class="end-button" title="Clear this workspace's browsing data">Clear space</button>
     </div>
     <div class="tab-strip">

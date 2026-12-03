@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, hostnameOf } = require("../src/navigation");
+const { normalizedURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -23,6 +23,51 @@ assert.equal(normalizedURL("https://example.com/path"), "https://example.com/pat
 assert.equal(normalizedURL("privacy browser"), "https://duckduckgo.com/?q=privacy%20browser");
 assert.equal(hostnameOf("https://Sub.Example.com./path"), "sub.example.com");
 
+assert.equal(
+  sanitizeSavedURL("https://dummy-user:dummy-password@sub.example.test:8443/kept/path?dummy-token=private#dummy-fragment"),
+  "https://sub.example.test:8443/kept/path"
+);
+assert.equal(sanitizeSavedURL("http://example.test/path?changes=app-state"), "http://example.test/path");
+for (const value of ["file:///private/path", "about:blank", "not a URL", null]) {
+  assert.equal(sanitizeSavedURL(value), "", `non-HTTP(S) saved URL rejected: ${String(value)}`);
+}
+
+for (const value of ["persist:space_0123456789abcdef", "persist:roomtrail_legacy_1", "persist:workspace.name-1"]) {
+  assert.equal(isWorkspacePartition(value), true, `persistent workspace partition accepted: ${value}`);
+}
+for (const value of ["", "default", "persist:", "temporary", "persist:../shared", "persist:space/name", `persist:${"x".repeat(129)}`, null]) {
+  assert.equal(isWorkspacePartition(value), false, `unsafe workspace partition rejected: ${String(value)}`);
+}
+
+for (const [suggestion, expected] of [
+  ["report.pdf", "report.pdf"], ["archive.tar.gz", "archive.tar.gz"], [".env", ".env"],
+  ["../invoice.pdf", "invoice.pdf"], ["folder\\photo.jpg", "photo.jpg"],
+  ["line\nbreak.txt", "line_break.txt"], ["control\u0000name.txt", "control_name.txt"],
+  ["bad<name>:file?.txt", "bad_name__file_.txt"], ["trailing.txt. ", "trailing.txt"],
+  ["", "download"], [".", "download"], ["..", "download"], ["path/..", "download"],
+  ["COM10.log", "COM10.log"], ["console.txt", "console.txt"]
+]) {
+  assert.equal(safeDownloadFilename(suggestion), expected, `safe download filename for ${JSON.stringify(suggestion)}`);
+}
+for (const device of ["CON", "PRN", "AUX", "NUL", ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`)]) {
+  assert.equal(safeDownloadFilename(device.toLowerCase()), "download", `${device} device basename`);
+  assert.equal(safeDownloadFilename(`${device}.report.txt`), "download", `${device} device basename with extension`);
+}
+
+const filterDebug = formatFilterDebug({
+  resourceType: "xhr",
+  url: "https://user:password@Sub.Example.com:8443/private/path?token=secret#fragment",
+  referrer: "https://source-user:source-password@Origin.Example/private?account=secret#section"
+}, 42, true);
+assert.equal(filterDebug, "[roomtrail-filter-check] request=xhr host=sub.example.com source=origin.example contents=42 paused=true");
+for (const sensitiveValue of ["user", "password", "8443", "private", "token", "secret", "fragment", "account", "section"]) {
+  assert.equal(filterDebug.includes(sensitiveValue), false, `filter diagnostics must omit ${sensitiveValue}`);
+}
+assert.equal(
+  formatFilterDebug({ resourceType: "xhr\nleaked=value", url: "not a URL", referrer: "file:///private" }, "42\nleaked=value", false),
+  "[roomtrail-filter-check] request=other host= source= contents=none paused=false"
+);
+
 const lists = ["src/filters/easylist.txt", "src/filters/easyprivacy.txt"]
   .map(file => fs.readFileSync(file, "utf8"));
 const blocker = ElectronBlocker.parse(lists.join("\n"));
@@ -32,4 +77,4 @@ function request(url, type, sourceUrl = "https://publisher.example/article") {
 assert.equal(blocker.match(request("https://google-analytics.com/g/collect", "script")).match, true);
 assert.equal(blocker.match(request("https://ad.doubleclick.net/pagead/id", "image")).match, true);
 assert.equal(blocker.match(request("https://publisher.example/content.js", "script")).match, false);
-process.stdout.write("Privacy checks passed: local paths/schemes rejected; bundled tracker rules match; first-party content allowed.\n");
+process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs omit credentials, queries, and fragments; workspace partitions require bounded persistent identifiers; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
