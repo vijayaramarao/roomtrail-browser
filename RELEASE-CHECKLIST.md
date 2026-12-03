@@ -27,7 +27,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
 - [ ] Sign the Windows package for distribution.
-- [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
+- [x] CI smoke verifies Clear space deletes saved URLs, cookies, local storage, and service-worker registrations from the selected workspace partition while preserving a representative registration in another partition.
 - [ ] Verify uninstall data-retention/deletion behavior with an existing profile.
 - [ ] Review data flows, accessibility, crash/log behavior, and site breakage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.

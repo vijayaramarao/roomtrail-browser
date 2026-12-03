@@ -29,6 +29,15 @@ const server = http.createServer((req, res) => {
     res.end("window.roomtrailTrackerRequestSeen = true;");
     return;
   }
+  if (req.url === "/roomtrail-smoke-sw.js") {
+    res.writeHead(200, {
+      "content-type": "application/javascript",
+      "cache-control": "no-store",
+      "service-worker-allowed": "/"
+    });
+    res.end("self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));");
+    return;
+  }
   counts.pages++;
   const trackerUrl = `http://pixel.quantserve.com:${server.address().port}/collect.js`;
   const seedScript = req.url.startsWith("/restore?")
@@ -89,7 +98,9 @@ async function cdpFor(target) {
       const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
       socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
       return result.then(response => {
-        if (response.result?.exceptionDetails) throw new Error(response.result.exceptionDetails.text);
+        if (response.exceptionDetails) {
+          throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || "Runtime evaluation failed");
+        }
         return response.result?.value;
       });
     },
@@ -100,6 +111,44 @@ async function metrics() {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/metrics`);
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
   return response.json();
+}
+async function serviceWorkerRegistrations(client) {
+  return client.evaluate(`navigator.serviceWorker.getRegistrations().then(registrations => registrations.map(registration => ({
+    scope: registration.scope,
+    active: registration.active?.state || null
+  })))`);
+}
+function isTransientCdpError(error) {
+  return /Cannot find context|Execution context|Inspected target|Target closed/i.test(String(error));
+}
+async function retryServiceWorkerRegistrations(client) {
+  try {
+    return await serviceWorkerRegistrations(client);
+  } catch (error) {
+    if (isTransientCdpError(error)) return null;
+    throw error;
+  }
+}
+async function seedServiceWorker(client, label) {
+  if (!await client.evaluate(`"serviceWorker" in navigator`)) {
+    throw new Error(`Service-worker lifecycle unsupported in ${label}: navigator.serviceWorker is unavailable`);
+  }
+  try {
+    const registration = await client.evaluate(`Promise.race([
+      navigator.serviceWorker.register("/roomtrail-smoke-sw.js", { scope: "/" })
+        .then(() => ({ ok: true }))
+        .catch(error => ({ ok: false, error: String(error) })),
+      new Promise(resolve => setTimeout(() => resolve({ ok: false, error: "registration timed out" }), 10000))
+    ])`);
+    if (!registration?.ok) throw new Error(registration?.error || "registration returned no result");
+    return await waitFor(async () => {
+      const registrations = await retryServiceWorkerRegistrations(client);
+      return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+    }, `${label} service worker activation`, app);
+  } catch (error) {
+    const classification = /SecurityError|secure (context|origin)|not supported/i.test(String(error)) ? "unsupported" : "unstable";
+    throw new Error(`Service-worker lifecycle ${classification} in ${label}: ${error.message || error}`);
+  }
 }
 
 let app;
@@ -116,6 +165,7 @@ const diagnostics = [];
     "--roomtrail-filter-debug",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
+    `--unsafely-treat-insecure-origin-as-secure=http://publisher.example:${server.address().port}`,
     `--user-data-dir=${userDataDir}`
   ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
@@ -212,6 +262,9 @@ const diagnostics = [];
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.siteFilteringPaused, false);
 
+  const preservedRegistrations = await seedServiceWorker(pageCdp, "preserved workspace");
+  assert.match(preservedRegistrations[0].scope, /^http:\/\/publisher\.example:/, "preserved worker should use the fixture origin");
+
   await cdp.evaluate('window.browserAPI.addWorkspace("Integration")');
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.name, "Integration", "new workspace should become active");
@@ -248,6 +301,9 @@ const diagnostics = [];
   await waitFor(async () => await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')").catch(() => null) === "present", "fixture storage to be written", app);
   assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), "present");
   assert.match(await clearCdp.evaluate("document.cookie"), /roomtrailSmoke=present/);
+  const clearedRegistrations = await seedServiceWorker(clearCdp, "selected workspace");
+  assert.equal(clearedRegistrations[0].scope, preservedRegistrations[0].scope, "both partitions should register the same fixture scope");
+  assert.equal((await serviceWorkerRegistrations(pageCdp))[0]?.active, "activated", "the other partition worker should be active before Clear space");
 
   await cdp.evaluate("window.browserAPI.endWorkspace()");
   await waitFor(async () => {
@@ -267,7 +323,16 @@ const diagnostics = [];
   clearCdp = await cdpFor(clearCheckTarget);
   assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), null, "Clear space should remove local storage");
   assert.equal(await clearCdp.evaluate("document.cookie"), "", "Clear space should remove cookies");
-  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage.\n");
+  await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(clearCdp);
+    return registrations && registrations.length === 0;
+  }, "selected workspace service-worker registrations to be cleared", app);
+  const survivingRegistrations = await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(pageCdp);
+    return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+  }, "other workspace service-worker registration to remain active", app);
+  assert.equal(survivingRegistrations[0].scope, preservedRegistrations[0].scope, "Clear space must preserve service workers in other partitions");
+  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, and service-worker registrations only in the selected workspace partition.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
