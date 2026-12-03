@@ -11,6 +11,17 @@ const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-smoke-"));
+const crashMarkers = Object.freeze([
+  "ROOMTRAIL_CRASH_SMOKE_DOM_SECRET_7d3f0a",
+  "ROOMTRAIL_CRASH_SMOKE_STORAGE_SECRET_b1946c",
+  "ROOMTRAIL_CRASH_SMOKE_COOKIE_SECRET_51a82e"
+]);
+const crashFixtureScript = `<script>
+  window.roomtrailCrashSmokeSecret = ${JSON.stringify(crashMarkers[0])};
+  localStorage.setItem("roomtrailCrashSmokeSecret", ${JSON.stringify(crashMarkers[1])});
+  sessionStorage.setItem("roomtrailCrashSmokeSecret", ${JSON.stringify(crashMarkers[1])});
+  document.cookie = "roomtrailCrashSmokeSecret=${crashMarkers[2]}; Path=/; SameSite=Strict";
+</script><div id="crash-smoke-secret" hidden>${crashMarkers[0]}</div>`;
 const legacyWorkspaces = [
   { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"], restoreTabs: true, savedTabs: [], selectedTab: 1 },
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
@@ -38,7 +49,7 @@ const server = http.createServer((req, res) => {
   const trackerUrl = `http://pixel.quantserve.com:${server.address().port}/collect.js`;
   const seedScript = req.url.startsWith("/restore?")
     ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
-    : "";
+    : req.url === "/crash-privacy" ? crashFixtureScript : "";
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
   res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}<script src="${trackerUrl}"></script>`);
 });
@@ -111,6 +122,110 @@ async function pageTargets(debugPort) {
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
   return (await response.json()).filter(item => item.type === "page");
 }
+
+function containsCrashMarker(value) {
+  const buffer = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
+  return crashMarkers.some(marker => buffer.includes(Buffer.from(marker)));
+}
+
+function redactCrashMarkers(value) {
+  let redacted = String(value);
+  for (const marker of crashMarkers) redacted = redacted.split(marker).join("[REDACTED_CRASH_SMOKE_MARKER]");
+  return redacted;
+}
+
+function isInsideProfile(profileRoot, candidate) {
+  const relative = path.relative(profileRoot, candidate);
+  return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
+}
+
+function isCrashEvidencePath(relativePath) {
+  const normalized = relativePath.split(path.sep).join("/");
+  return /(^|\/)(crashpad|crashes|crash reports?|reports?)(\/|$)/i.test(normalized)
+    || /(^|\/)[^/]*(crash|\.dmp$|\.mdmp$)/i.test(normalized);
+}
+
+function inventoryCrashEvidence(profilePath) {
+  const limits = { files: 10000, candidates: 32, fileBytes: 1024 * 1024, totalBytes: 8 * 1024 * 1024 };
+  const root = fs.realpathSync.native(profilePath);
+  const pending = [root];
+  const candidates = [];
+  let filesVisited = 0;
+  let traversalTruncated = false;
+
+  while (pending.length) {
+    const directory = pending.pop();
+    const directoryStat = fs.lstatSync(directory);
+    if (directoryStat.isSymbolicLink()) continue;
+    const resolvedDirectory = fs.realpathSync.native(directory);
+    if (!isInsideProfile(root, resolvedDirectory)) throw new Error("Crash-evidence inventory escaped the isolated profile");
+    if (!directoryStat.isDirectory()) continue;
+    const entries = fs.readdirSync(resolvedDirectory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (filesVisited === limits.files) {
+        traversalTruncated = true;
+        pending.length = 0;
+        break;
+      }
+      const entryPath = path.join(resolvedDirectory, entry.name);
+      const entryStat = fs.lstatSync(entryPath);
+      if (entryStat.isSymbolicLink()) continue;
+      const resolvedEntry = fs.realpathSync.native(entryPath);
+      if (!isInsideProfile(root, resolvedEntry)) throw new Error("Crash-evidence inventory found a path outside the isolated profile");
+      if (entryStat.isDirectory()) {
+        pending.push(resolvedEntry);
+        continue;
+      }
+      if (!entryStat.isFile()) continue;
+      filesVisited++;
+      const relativePath = path.relative(root, resolvedEntry);
+      if (isCrashEvidencePath(relativePath)) candidates.push({ relativePath, resolvedPath: resolvedEntry, size: entryStat.size });
+    }
+  }
+
+  const inspected = [];
+  const skippedOversize = [];
+  let inspectedBytes = 0;
+  for (const candidate of candidates.slice(0, limits.candidates)) {
+    if (candidate.size > limits.fileBytes || candidate.size > limits.totalBytes - inspectedBytes) {
+      skippedOversize.push({ path: candidate.relativePath, size: candidate.size });
+      continue;
+    }
+    const descriptor = fs.openSync(candidate.resolvedPath, "r");
+    try {
+      const openedStat = fs.fstatSync(descriptor);
+      if (!openedStat.isFile() || openedStat.size !== candidate.size || openedStat.size > limits.fileBytes
+        || openedStat.size > limits.totalBytes - inspectedBytes) {
+        skippedOversize.push({ path: candidate.relativePath, size: openedStat.size });
+        continue;
+      }
+      const content = Buffer.alloc(openedStat.size);
+      let offset = 0;
+      while (offset < content.length) {
+        const bytesRead = fs.readSync(descriptor, content, offset, content.length - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      inspectedBytes += offset;
+      inspected.push({ path: candidate.relativePath, size: offset, containsMarker: containsCrashMarker(content.subarray(0, offset)) });
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  }
+  return {
+    profile: profilePath,
+    filesVisited,
+    traversalTruncated,
+    candidateFiles: candidates.length,
+    candidateListTruncated: candidates.length > limits.candidates,
+    inspectedBytes,
+    inspected,
+    skippedOversize,
+    retainedEvidenceContainsMarkers: inspected.some(item => item.containsMarker),
+    limits
+  };
+}
+
 async function assertToolbarSemantics(cdp) {
   const snapshot = await cdp.evaluate(`(async () => {
     const state = await window.browserAPI.state();
@@ -645,10 +760,26 @@ async function stopApp(child) {
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
 
+  const crashUrl = `http://localhost:${server.address().port}/crash-privacy`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(crashUrl)})`);
+  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/crash-privacy", "the sensitive crash fixture", app);
+  assert.deepEqual(await clearCdp.evaluate(`({
+    dom: document.getElementById("crash-smoke-secret")?.textContent,
+    memory: window.roomtrailCrashSmokeSecret,
+    local: localStorage.getItem("roomtrailCrashSmokeSecret"),
+    session: sessionStorage.getItem("roomtrailCrashSmokeSecret"),
+    cookie: document.cookie.includes("roomtrailCrashSmokeSecret=")
+  })`), {
+    dom: crashMarkers[0],
+    memory: crashMarkers[0],
+    local: crashMarkers[1],
+    session: crashMarkers[1],
+    cookie: true
+  }, "the localhost crash fixture should hold synthetic sensitive markers before the crash");
+
   state = await cdp.evaluate("window.browserAPI.state()");
   const crashWorkspaceId = state.activeWorkspaceId;
   const crashTabId = state.tabs.find(item => item.active).id;
-  const crashUrl = state.activeUrl;
   const pagesBeforeCrashRecovery = (await metrics()).pages;
   assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashActivePage()"), true, "the explicitly enabled smoke action should crash the active page renderer");
   const crashedState = await waitFor(async () => {
@@ -670,7 +801,15 @@ async function stopApp(child) {
   };
   inspectKeys(crashedState);
   assert.deepEqual(terminationFields, [], "renderer crash state must not expose raw termination fields at any depth");
-  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.", "fixed sanitized renderer crash UI", app);
+  assert.equal(containsCrashMarker(JSON.stringify(crashedState)), false, "fixed crash app state must not expose synthetic page markers");
+  const expectedCrashNotice = "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.";
+  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === expectedCrashNotice, "fixed sanitized renderer crash UI", app);
+  const crashUi = await cdp.evaluate(`({
+    notice: document.getElementById("notice").textContent,
+    address: document.getElementById("address").value,
+    body: document.body.textContent
+  })`);
+  assert.equal(containsCrashMarker(JSON.stringify(crashUi)), false, "fixed crash UI must not expose synthetic page markers");
   await assertToolbarSemantics(cdp);
   await cdp.evaluate("document.getElementById(\'reload\').click()");
   await waitFor(async () => {
@@ -681,10 +820,19 @@ async function stopApp(child) {
   }, "normal Reload to recover the local page without changing workspace or tab", app);
   await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "successful recovery to clear the crash UI", app);
   await assertToolbarSemantics(cdp);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  cdp.close();
+  cdp = null;
+  clearCdp?.close();
+  clearCdp = null;
+  await stopApp(app);
+  await delay(500);
+  assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
+  const crashEvidence = inventoryCrashEvidence(userDataDir);
+  process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
-  process.stderr.write(`${error.stack || error}\n`);
-  if (diagnostics.length) process.stderr.write(diagnostics.join(""));
+  process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
+  if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
   if (pageCdp?.events.length) process.stderr.write(`Page network events: ${JSON.stringify(pageCdp.events)}\n`);
   process.exitCode = 1;
 }).finally(() => {
@@ -696,5 +844,5 @@ async function stopApp(child) {
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
   }
-  try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  // Leave the isolated profile untouched; hosted-runner lifecycle disposal is outside this smoke test.
 });
