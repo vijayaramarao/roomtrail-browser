@@ -24,6 +24,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
 - [x] Packaged Windows local-fixture smoke checks representative toolbar semantics: non-empty button/input names, exactly one selected item and tab stop per workspace/open-tab tablist matching app state, Arrow/Home/End navigation, and intended focus after state-driven rerenders.
 - [x] Packaged Windows local-fixture smoke checks Ctrl+Plus, Ctrl+Minus, and Ctrl+0 page zoom from page and toolbar focus, visible tab-specific percentage text, polite atomic change-status DOM state without tab-switch announcements, 50%–300% bounds, reset feedback, and focus/active-page stability.
+- [x] Provide a privacy-safe manual Windows accessibility protocol for keyboard, visible focus, screen-reader semantics/announcements, Contrast themes, zoom layout, and error/crash live regions; this records only protocol availability, not test execution or conformance.
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
 - [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
