@@ -144,6 +144,22 @@ async function assertToolbarSemantics(cdp) {
   return snapshot;
 }
 
+async function zoomFeedback(cdp) {
+  return cdp.evaluate(`(() => {
+    const level = document.getElementById("zoom-level");
+    const status = document.getElementById("zoom-status");
+    const rect = level.getBoundingClientRect();
+    return {
+      text: level.textContent.trim(),
+      visible: rect.width > 0 && rect.height > 0 && getComputedStyle(level).visibility !== "hidden",
+      statusRole: status.getAttribute("role"),
+      statusLive: status.getAttribute("aria-live"),
+      statusAtomic: status.getAttribute("aria-atomic"),
+      announcement: status.textContent.trim()
+    };
+  })()`);
+}
+
 let app;
 let cdp;
 let pageCdp;
@@ -280,15 +296,48 @@ const diagnostics = [];
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
   assert.equal(state.pageZoomPercent, 100, "new tabs should start at 100% page zoom");
+  assert.deepEqual(await zoomFeedback(cdp), {
+    text: "Zoom 100%",
+    visible: true,
+    statusRole: "status",
+    statusLive: "polite",
+    statusAtomic: "true",
+    announcement: ""
+  }, "the active page zoom should have visible text and a polite atomic status region without an initial announcement");
 
   const zoomTabId = state.tabs.find(item => item.active).id;
   const zoomUrl = state.activeUrl;
   await cdp.evaluate("document.getElementById('address').focus()");
   assert.equal(await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomIn')"), true, "packaged smoke input should be enabled");
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus zoom from toolbar focus", app);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.pageZoomPercent === 110 && feedback.text === "Zoom 110%" && feedback.announcement === "Page zoom 110 percent";
+  }, "Ctrl+Plus zoom feedback from toolbar focus", app);
   assert.equal(await cdp.evaluate("document.activeElement.id"), "address", "page zoom should preserve toolbar focus");
+
+  await cdp.evaluate("window.browserAPI.newTab()");
+  const defaultZoomTabId = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    const active = current.tabs.find(tab => tab.active);
+    return current.tabs.length === 2 && active?.id !== zoomTabId && current.pageZoomPercent === 100
+      && feedback.text === "Zoom 100%" && feedback.announcement === "" ? active.id : null;
+  }, "new-tab default zoom feedback without a zoom announcement", app);
+  await cdp.evaluate(`window.browserAPI.activateTab(${JSON.stringify(zoomTabId)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.tabs.find(tab => tab.id === zoomTabId)?.active && current.pageZoomPercent === 110
+      && feedback.text === "Zoom 110%" && feedback.announcement === "";
+  }, "tab-specific zoom feedback after switching tabs", app);
+  await cdp.evaluate(`window.browserAPI.closeTab(${JSON.stringify(defaultZoomTabId)})`);
   await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomReset')");
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 reset from toolbar focus", app);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.pageZoomPercent === 100 && feedback.text === "Zoom 100%" && feedback.announcement === "Page zoom 100 percent";
+  }, "Ctrl+0 reset feedback from toolbar focus", app);
 
   await pageCdp.evaluate("document.getElementById('zoom-focus').focus()");
   await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
@@ -297,15 +346,25 @@ const diagnostics = [];
   await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+Minus page zoom", app);
   for (let i = 0; i < 20; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
-  assert.equal((await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent, 300, "page zoom should stop at 300%");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.pageZoomPercent === 300 && (await zoomFeedback(cdp)).text === "Zoom 300%";
+  }, "visible 300% upper zoom bound", app);
   for (let i = 0; i < 30; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.pageZoomPercent === 50 && (await zoomFeedback(cdp)).text === "Zoom 50%";
+  }, "visible 50% lower zoom bound", app);
   state = await cdp.evaluate("window.browserAPI.state()");
-  assert.equal(state.pageZoomPercent, 50, "page zoom should stop at 50%");
   assert.equal(state.tabs.find(item => item.active).id, zoomTabId, "zoom shortcuts should preserve the active tab");
   assert.equal(state.activeUrl, zoomUrl, "zoom shortcuts should preserve the active page");
   assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "bounded page zoom should preserve page focus");
   await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomReset')");
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 page zoom reset", app);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.pageZoomPercent === 100 && feedback.text === "Zoom 100%" && feedback.announcement === "Page zoom 100 percent";
+  }, "Ctrl+0 page zoom reset feedback", app);
 
   const sourceTabId = state.tabs.find(item => item.active).id;
   const popupUrl = `http://publisher.example:${server.address().port}/popup-destination`;
@@ -438,7 +497,7 @@ const diagnostics = [];
     new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));

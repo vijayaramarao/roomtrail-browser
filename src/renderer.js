@@ -2,6 +2,8 @@
 const byId = id => document.getElementById(id);
 const address = byId("address");
 let latest = null;
+let renderedZoomTabId = null;
+let renderedZoomPercent = null;
 
 function makeButton(className, text, label) {
   const button = document.createElement("button");
@@ -82,6 +84,20 @@ function render(state) {
     tabList.append(button);
   }
   const activeTab = state.tabs.find(tab => tab.active);
+  const zoomPercent = state.pageZoomPercent || 100;
+  const zoomText = `Zoom ${zoomPercent}%`;
+  const zoomLevel = byId("zoom-level");
+  if (zoomLevel.textContent !== zoomText) zoomLevel.textContent = zoomText;
+  const zoomTabChanged = renderedZoomTabId !== null && activeTab?.id !== renderedZoomTabId;
+  const zoomChanged = renderedZoomPercent !== null && zoomPercent !== renderedZoomPercent;
+  const zoomStatus = byId("zoom-status");
+  if (zoomTabChanged) {
+    if (zoomStatus.textContent) zoomStatus.textContent = "";
+  } else if (zoomChanged) {
+    zoomStatus.textContent = `Page zoom ${zoomPercent} percent`;
+  }
+  renderedZoomTabId = activeTab?.id || null;
+  renderedZoomPercent = zoomPercent;
   const closeActiveTab = byId("close-active-tab");
   closeActiveTab.disabled = !activeTab;
   closeActiveTab.setAttribute("aria-label", activeTab ? `Close active tab: ${activeTab.title}` : "No active tab to close");
