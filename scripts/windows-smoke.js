@@ -173,6 +173,7 @@ const diagnostics = [];
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
     "--roomtrail-smoke-input",
+    "--roomtrail-smoke-renderer-crash",
     "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
@@ -497,7 +498,44 @@ const diagnostics = [];
     new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
+
+  state = await cdp.evaluate("window.browserAPI.state()");
+  const crashWorkspaceId = state.activeWorkspaceId;
+  const crashTabId = state.tabs.find(item => item.active).id;
+  const crashUrl = state.activeUrl;
+  const pagesBeforeCrashRecovery = (await metrics()).pages;
+  assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashActivePage()"), true, "the explicitly enabled smoke action should crash the active page renderer");
+  const crashedState = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
+    return current?.activeError === "ERR_RENDERER_CRASHED" ? current : null;
+  }, "sanitized active-page renderer crash state", app);
+  assert.equal(app.exitCode, null, "the browser process should stay alive after the page renderer crash");
+  assert.equal(crashedState.activeWorkspaceId, crashWorkspaceId, "renderer crash state should preserve the active workspace");
+  assert.equal(crashedState.tabs.find(item => item.active)?.id, crashTabId, "renderer crash state should preserve the active tab");
+  assert.equal(crashedState.activeUrl, crashUrl, "renderer crash state should preserve the active page address");
+  const terminationFields = [];
+  const inspectKeys = (value, path = "") => {
+    if (!value || typeof value !== "object") return;
+    for (const [key, nested] of Object.entries(value)) {
+      const fieldPath = path ? `${path}.${key}` : key;
+      if (/reason|detail|exit/i.test(key)) terminationFields.push(fieldPath);
+      inspectKeys(nested, fieldPath);
+    }
+  };
+  inspectKeys(crashedState);
+  assert.deepEqual(terminationFields, [], "renderer crash state must not expose raw termination fields at any depth");
+  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.", "fixed sanitized renderer crash UI", app);
+  await assertToolbarSemantics(cdp);
+  await cdp.evaluate("document.getElementById(\'reload\').click()");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const pageRecovered = (await metrics()).pages > pagesBeforeCrashRecovery;
+    return pageRecovered && current.activeError === "" && current.activeWorkspaceId === crashWorkspaceId
+      && current.tabs.find(item => item.active)?.id === crashTabId && current.activeUrl === crashUrl;
+  }, "normal Reload to recover the local page without changing workspace or tab", app);
+  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "successful recovery to clear the crash UI", app);
+  await assertToolbarSemantics(cdp);
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));

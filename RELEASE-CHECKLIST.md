@@ -32,10 +32,11 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
 - [x] Windows local-fixture smoke verifies notification and synthetic microphone permission requests are denied by default without waiting for prompts.
 - [x] Windows local-fixture smoke verifies a representative HTTP `_blank` popup becomes one Roomtrail tab without an extra native-window target, and representative `file:`/`mailto:` popup attempts create no tab, target, or fixture request.
+- [x] Packaged Windows local-fixture smoke force-crashes only the active page renderer through a command-line-gated test IPC, then verifies the browser process remains alive, only fixed `ERR_RENDERER_CRASHED` state/UI appears without raw termination fields, workspace/tab identity and toolbar semantics remain intact, and normal Reload restores the local page.
 - [x] Verify NSIS uninstall retains representative pre-existing workspace configuration and profile data by default on an isolated Windows runner; document that manual profile removal is required to delete it.
 - [x] Verify the opt-in filter-debug formatter omits URL credentials, ports, paths, queries, and fragments; document current crash-upload and CI diagnostic behavior.
 - [x] Unit-check page-suggested download filenames before they become native save-dialog defaults: strip path/traversal components, controls/newlines, Windows-invalid punctuation and trailing dots/spaces; fall back for empty/dot names and reserved Windows device basenames including extensions. This does not verify full download handling, file contents, or malware safety.
-- [ ] Review data flows, broad accessibility, crash/log behavior, broad popup/scheme handling, and site breakage. The focused toolbar and page-zoom DOM smoke is not screen-reader or announcement-timing validation, contrast, full keyboard, or WCAG-compliance coverage.
+- [ ] Review data flows, broad accessibility, broad crash/log behavior (including main process, toolbar renderer, GPU process, OS handling, repeated failures, and local crash artifacts), broad popup/scheme handling, and site breakage. The focused toolbar and page-zoom DOM smoke is not screen-reader or announcement-timing validation, contrast, full keyboard, or WCAG-compliance coverage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 
 ## Before broad release

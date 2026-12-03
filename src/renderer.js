@@ -23,7 +23,11 @@ function render(state) {
   const hadTabFocus = tabList.contains(document.activeElement);
   const focusedTabId = hadTabFocus ? document.activeElement.dataset.tabId : null;
   const notice = byId("notice");
-  if (state.activeError) {
+  if (state.activeError === "ERR_RENDERER_CRASHED") {
+    notice.textContent = "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.";
+    notice.dataset.kind = "error";
+    notice.setAttribute("role", "alert");
+  } else if (state.activeError) {
     notice.textContent = `Page failed to load (${state.activeError}). Check the address or connection and retry.`;
     notice.dataset.kind = "error";
     notice.setAttribute("role", "alert");

@@ -11,6 +11,7 @@ const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
 const PAGE_ZOOM_FACTORS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const DEFAULT_PAGE_ZOOM_INDEX = PAGE_ZOOM_FACTORS.indexOf(1);
+const RENDERER_CRASH_ERROR = "ERR_RENDERER_CRASHED";
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
@@ -106,6 +107,27 @@ class BrowserApp {
   activeWorkspace() { return this.workspaces.find(w => w.id === this.activeWorkspaceId); }
   visibleTabs() { return this.tabs.filter(t => t.workspaceId === this.activeWorkspaceId); }
   activeTab() { return this.tabs.find(t => t.id === this.activeTabId); }
+  tabURL(tab) {
+    if (!tab) return "";
+    try { return tab.view.webContents.getURL() || tab.lastUrl || HOME_URL; }
+    catch { return tab.lastUrl || HOME_URL; }
+  }
+  tabTitle(tab) {
+    try { return tab?.view.webContents.getTitle() || ""; }
+    catch { return ""; }
+  }
+  tabLoading(tab) {
+    try { return Boolean(tab?.view.webContents.isLoading()); }
+    catch { return false; }
+  }
+  tabCanGo(tab, direction) {
+    try { return direction === "back" ? tab.view.webContents.navigationHistory.canGoBack() : tab.view.webContents.navigationHistory.canGoForward(); }
+    catch { return false; }
+  }
+  tabZoomPercent(tab) {
+    try { return Math.round(tab.view.webContents.getZoomFactor() * 100); }
+    catch { return 100; }
+  }
   sendSmokeKeyboardShortcut(target, shortcut) {
     if (!app.commandLine.hasSwitch("roomtrail-smoke-input")) return false;
     const contents = target === "toolbar" ? this.toolbar.webContents : target === "page" ? this.activeTab()?.view.webContents : null;
@@ -142,11 +164,30 @@ class BrowserApp {
     for (const workspace of this.workspaces) {
       if (!workspace.restoreTabs) { workspace.savedTabs = []; workspace.selectedTab = 0; continue; }
       const tabs = this.tabs.filter(tab => tab.workspaceId === workspace.id);
-      workspace.savedTabs = tabs.map(tab => sanitizeSavedURL(tab.view.webContents.getURL()) || sanitizeSavedURL(tab.pendingUrl)).filter(Boolean).slice(0, 50);
+      workspace.savedTabs = tabs.map(tab => sanitizeSavedURL(this.tabURL(tab)) || sanitizeSavedURL(tab.pendingUrl)).filter(Boolean).slice(0, 50);
       const selected = tabs.findIndex(tab => tab.id === (workspace.id === this.activeWorkspaceId ? this.activeTabId : workspace.lastActiveTabId));
       workspace.selectedTab = selected >= 0 ? selected : Math.min(workspace.selectedTab || 0, Math.max(0, tabs.length - 1));
     }
     saveWorkspaces(this.workspaces, this.activeWorkspaceId);
+  }
+  markTabForDestruction(tab) {
+    tab.intentionalDestruction = true;
+  }
+  crashActivePageForSmoke() {
+    const tab = this.activeTab();
+    if (!tab || tab.view.webContents.isDestroyed()) return false;
+    tab.view.webContents.forcefullyCrashRenderer();
+    return true;
+  }
+  reloadActiveTab() {
+    const tab = this.activeTab();
+    if (!tab || tab.view.webContents.isDestroyed()) return false;
+    try {
+      tab.view.webContents.reload();
+      return true;
+    } catch {
+      return false;
+    }
   }
   async restoreWorkspace(workspace) {
     const urls = workspace.restoreTabs ? workspace.savedTabs : [];
@@ -265,20 +306,20 @@ class BrowserApp {
       activeWorkspaceId: this.activeWorkspaceId,
       tabs: this.visibleTabs().map(t => ({
         id: t.id,
-        title: t.view.webContents.getTitle() || "New tab",
-        url: t.view.webContents.getURL() === HOME_URL ? "" : t.view.webContents.getURL(),
-        loading: t.view.webContents.isLoading(),
-        canGoBack: t.view.webContents.navigationHistory.canGoBack(),
-        canGoForward: t.view.webContents.navigationHistory.canGoForward(),
+        title: this.tabTitle(t) || "New tab",
+        url: this.tabURL(t) === HOME_URL ? "" : this.tabURL(t),
+        loading: this.tabLoading(t),
+        canGoBack: this.tabCanGo(t, "back"),
+        canGoForward: this.tabCanGo(t, "forward"),
         active: t.id === this.activeTabId
       })),
-      activeUrl: active && active.view.webContents.getURL() !== HOME_URL ? active.view.webContents.getURL() : "",
-      activeTitle: active?.view.webContents.getTitle() || "",
-      activeHostname: hostnameOf(active?.view.webContents.getURL()),
+      activeUrl: active && this.tabURL(active) !== HOME_URL ? this.tabURL(active) : "",
+      activeTitle: this.tabTitle(active),
+      activeHostname: hostnameOf(this.tabURL(active)),
       protectionEnabled: Boolean(blocker),
-      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(active.view.webContents.getURL()))),
+      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(this.tabURL(active)))),
       activeError: active?.error || "",
-      pageZoomPercent: active ? Math.round(active.view.webContents.getZoomFactor() * 100) : 100
+      pageZoomPercent: active ? this.tabZoomPercent(active) : 100
     };
   }
   sendState() {
@@ -306,7 +347,7 @@ class BrowserApp {
         webviewTag: false, allowRunningInsecureContent: false
       }
     });
-    const tab = { id: newId(), workspaceId: workspace.id, view, error: "", pendingUrl };
+    const tab = { id: newId(), workspaceId: workspace.id, view, error: "", pendingUrl, lastUrl: normalizedURL(target) || HOME_URL, intentionalDestruction: false };
     this.tabs.push(tab);
     this.window.contentView.addChildView(view);
     view.webContents.setWindowOpenHandler(({ url }) => {
@@ -320,7 +361,7 @@ class BrowserApp {
       if (key === "l") { event.preventDefault(); this.toolbar.webContents.focus(); this.toolbar.webContents.send("browser:focus-address"); }
       else if (key === "t") { event.preventDefault(); this.createTab(HOME_URL); }
       else if (key === "w") { event.preventDefault(); this.closeTab(tab.id); }
-      else if (key === "r") { event.preventDefault(); view.webContents.reload(); }
+      else if (key === "r") { event.preventDefault(); this.reloadActiveTab(); }
     });
     const blockNonWebNavigation = (event, details) => {
       const url = typeof details === "string" ? details : details?.url;
@@ -337,6 +378,14 @@ class BrowserApp {
     view.webContents.on("did-fail-load", (_event, errorCode, errorDescription, _url, isMainFrame) => {
       if (!isMainFrame || errorCode === -3) return;
       tab.error = /^ERR_[A-Z0-9_]+$/.test(errorDescription) ? errorDescription : "ERR_LOAD_FAILED";
+      this.sendState();
+    });
+    view.webContents.on("did-navigate", (_event, url) => { tab.lastUrl = url; });
+    view.webContents.on("did-navigate-in-page", (_event, url) => { tab.lastUrl = url; });
+    view.webContents.on("render-process-gone", (_event, details) => {
+      if (tab.intentionalDestruction || details?.reason === "clean-exit" || !this.tabs.includes(tab)) return;
+      tab.error = RENDERER_CRASH_ERROR;
+      this.saveState();
       this.sendState();
     });
     for (const event of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
@@ -405,6 +454,7 @@ class BrowserApp {
     const i = this.tabs.findIndex(t => t.id === id && t.workspaceId === this.activeWorkspaceId);
     if (i < 0) return;
     const [tab] = this.tabs.splice(i, 1);
+    this.markTabForDestruction(tab);
     this.window.contentView.removeChildView(tab.view);
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     const rest = this.visibleTabs();
@@ -420,6 +470,7 @@ class BrowserApp {
     const closing = this.tabs.filter(t => t.workspaceId === workspace.id);
     this.tabs = this.tabs.filter(t => t.workspaceId !== workspace.id);
     for (const tab of closing) {
+      this.markTabForDestruction(tab);
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     }
@@ -434,7 +485,10 @@ class BrowserApp {
   }
   dispose() {
     this.saveState();
-    for (const tab of this.tabs) if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+    for (const tab of this.tabs) {
+      this.markTabForDestruction(tab);
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+    }
     this.tabs = [];
   }
 }
@@ -473,6 +527,10 @@ function registerIPC() {
   ipcMain.handle("browser:state", event => fromToolbar(event) ? browserApp.state() : null);
   ipcMain.handle("browser:smoke-keyboard-shortcut", (event, target, shortcut) =>
     fromToolbar(event) && browserApp.sendSmokeKeyboardShortcut(target, shortcut));
+  if (app.commandLine.hasSwitch("roomtrail-smoke-renderer-crash")) {
+    ipcMain.handle("browser:smoke-crash-active-page", event =>
+      fromToolbar(event) && browserApp.crashActivePageForSmoke());
+  }
   ipcMain.handle("browser:open-legal", event => fromToolbar(event) && browserApp.openLegal());
   ipcMain.handle("browser:navigate", (event, value) => fromToolbar(event) && browserApp.navigate(value));
   ipcMain.handle("browser:new-tab", async (event, value) => {
@@ -495,7 +553,7 @@ function registerIPC() {
     if (!fromToolbar(event)) return;
     const t = browserApp.activeTab(); if (t?.view.webContents.navigationHistory.canGoForward()) t.view.webContents.navigationHistory.goForward();
   });
-  ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.activeTab()?.view.webContents.reload());
+  ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.reloadActiveTab());
   ipcMain.handle("browser:toggle-site-filtering", event => fromToolbar(event) && browserApp.toggleSiteFiltering());
   ipcMain.handle("browser:end-workspace", event => fromToolbar(event) && browserApp.endWorkspace());
   ipcMain.handle("browser:restore-tabs", (event, enabled) => fromToolbar(event) && browserApp.setRestoreTabs(enabled));
