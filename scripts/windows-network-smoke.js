@@ -7,7 +7,6 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
-const { createPrivateKey } = require("node:crypto");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
@@ -125,7 +124,7 @@ function assertDiagnosticsSanitized() {
   });
   const fixturePort = await listen(fixtureServer);
   tlsServer = https.createServer({
-    key: createPrivateKey({ key: Buffer.from(testKeyDer, "base64"), format: "der", type: "pkcs8" }),
+    key: pem("PRIVATE KEY", testKeyDer),
     cert: pem("CERTIFICATE", testCertDer)
   }, (_request, response) => response.end("certificate validation should prevent this response"));
   const tlsPort = await listen(tlsServer);
