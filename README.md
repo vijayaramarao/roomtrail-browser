@@ -44,7 +44,7 @@ The goal is a calm, privacy-respecting browser that is free to use and community
 
 ## Windows build
 
-`npm run dist:win` builds an x64 NSIS installer into `release/`. The **Windows build** workflow stores an unsigned artifact for 14 days and verifies a clean install, a CI-simulated 0.1.0-to-0.1.1 upgrade, and uninstall on its ephemeral Windows runner. Before installation it creates a representative local profile and verifies that uninstall retains its workspace configuration and data markers. This confirms the current default retention policy, but does not verify migration from an actual prior release, installer signing, or general release readiness.
+`npm run dist:win` builds an x64 NSIS installer into `release/`. The **Windows build** workflow stores an unsigned artifact for 14 days and verifies a clean install, a CI-simulated 0.1.0-to-0.1.1 upgrade, and uninstall on its ephemeral Windows runner. Before installation it creates a representative local profile and verifies that uninstall retains its workspace configuration and data markers; a sibling AppData sentinel guards against over-broad deletion. This confirms the current default retention policy, but does not verify migration from an actual prior release, installer signing, or general release readiness.
 
 ## Contribute and share feedback
 
