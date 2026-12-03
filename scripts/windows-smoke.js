@@ -504,7 +504,7 @@ async function stopApp(child) {
   const restartedTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail") || null;
+    return (await response.json()).find(item => item.type === "page" && item.url.startsWith("file:") && item.url.endsWith("/src/index.html")) || null;
   }, "the restarted Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(restartedTarget);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the restarted toolbar API", app);
