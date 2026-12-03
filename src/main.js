@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug } = require("./navigation");
+const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug } = require("./navigation");
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
@@ -24,6 +24,9 @@ const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
 const ghosteryIPCHandlersRegistered = new Set();
+const WORKSPACE_STORAGE_TYPES = [
+  "cookies", "filesystem", "indexdb", "localstorage", "shadercache", "websql", "serviceworkers", "cachestorage"
+];
 
 function registerToolbarProtocol() {
   protocol.handle(TOOLBAR_SCHEME, request => {
@@ -75,7 +78,12 @@ function loadWorkspaces() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
-    const valid = Array.isArray(list) ? list.filter(w => typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string").map(w => ({
+    const partitions = new Set();
+    const valid = Array.isArray(list) ? list.filter(w => {
+      if (typeof w?.id !== "string" || typeof w?.name !== "string" || !isWorkspacePartition(w?.partition) || partitions.has(w.partition)) return false;
+      partitions.add(w.partition);
+      return true;
+    }).map(w => ({
       ...w,
       unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
       restoreTabs: w.restoreTabs === true,
@@ -510,6 +518,8 @@ class BrowserApp {
   }
   async endWorkspace() {
     const workspace = this.activeWorkspace();
+    if (!workspace || !isWorkspacePartition(workspace.partition)
+      || this.workspaces.some(item => item !== workspace && item.partition === workspace.partition)) return false;
     const closing = this.tabs.filter(t => t.workspaceId === workspace.id);
     this.tabs = this.tabs.filter(t => t.workspaceId !== workspace.id);
     for (const tab of closing) {
@@ -518,13 +528,14 @@ class BrowserApp {
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     }
     const ses = session.fromPartition(workspace.partition);
-    await ses.clearStorageData();
+    await ses.clearStorageData({ storages: WORKSPACE_STORAGE_TYPES });
     await ses.clearCache();
     workspace.savedTabs = [];
     workspace.selectedTab = 0;
     await this.createTab(HOME_URL);
     this.saveState();
     this.sendState();
+    return true;
   }
   dispose() {
     this.saveState();

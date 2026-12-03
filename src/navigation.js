@@ -49,6 +49,10 @@ function sanitizeSavedURL(value) {
   }
 }
 
+function isWorkspacePartition(value) {
+  return typeof value === "string" && /^persist:[a-z0-9._-]{1,128}$/i.test(value);
+}
+
 function safeDownloadFilename(value) {
   const leaf = String(value ?? "").split(/[\\/]/).pop() || "";
   const filename = leaf
@@ -71,4 +75,4 @@ function formatFilterDebug(details = {}, contentsId, paused = false) {
   return `[roomtrail-filter-check] request=${requestType} host=${hostnameOf(details?.url)} source=${hostnameOf(details?.referrer)} contents=${safeContentsId} paused=${paused === true}`;
 }
 
-module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug };
+module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug };

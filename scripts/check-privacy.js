@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
+const { normalizedURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -30,6 +30,13 @@ assert.equal(
 assert.equal(sanitizeSavedURL("http://example.test/path?changes=app-state"), "http://example.test/path");
 for (const value of ["file:///private/path", "about:blank", "not a URL", null]) {
   assert.equal(sanitizeSavedURL(value), "", `non-HTTP(S) saved URL rejected: ${String(value)}`);
+}
+
+for (const value of ["persist:space_0123456789abcdef", "persist:roomtrail_legacy_1", "persist:workspace.name-1"]) {
+  assert.equal(isWorkspacePartition(value), true, `persistent workspace partition accepted: ${value}`);
+}
+for (const value of ["", "default", "persist:", "temporary", "persist:../shared", "persist:space/name", `persist:${"x".repeat(129)}`, null]) {
+  assert.equal(isWorkspacePartition(value), false, `unsafe workspace partition rejected: ${String(value)}`);
 }
 
 for (const [suggestion, expected] of [
@@ -70,4 +77,4 @@ function request(url, type, sourceUrl = "https://publisher.example/article") {
 assert.equal(blocker.match(request("https://google-analytics.com/g/collect", "script")).match, true);
 assert.equal(blocker.match(request("https://ad.doubleclick.net/pagead/id", "image")).match, true);
 assert.equal(blocker.match(request("https://publisher.example/content.js", "script")).match, false);
-process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs omit credentials, queries, and fragments; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
+process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs omit credentials, queries, and fragments; workspace partitions require bounded persistent identifiers; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");

@@ -34,7 +34,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Document owner-approved provisional operational targets for weekly alert/Electron review, severity-based runtime assessment and tested-candidate timing, and monthly moderate/build-chain review; these are not guaranteed SLAs or update delivery.
 - [ ] Define and prove a stable support line, guaranteed vulnerability-response commitments, signed update delivery, and reviewed release authority/process.
 - [ ] Sign the Windows package for distribution.
-- [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
+- [x] Packaged Windows localhost smoke verifies Clear space deletes saved URLs, cookies, local storage, IndexedDB, Cache Storage, and HTTP cache in the selected partition while preserving workspace configuration and independently seeded cookies/site storage/HTTP cache in a separate workspace partition.
 - [x] Windows local-fixture smoke verifies notification and synthetic microphone permission requests are denied by default without waiting for prompts.
 - [x] Windows local-fixture smoke verifies a representative HTTP `_blank` popup becomes one Roomtrail tab without an extra native-window target, and representative `file:`/`mailto:` popup attempts create no tab, target, or fixture request.
 - [x] Packaged Windows local-fixture smoke force-crashes only the active page renderer through a command-line-gated test IPC, then verifies the browser process remains alive, only fixed `ERR_RENDERER_CRASHED` state/UI appears without raw termination fields, workspace/tab identity and toolbar semantics remain intact, and normal Reload restores the local page.
