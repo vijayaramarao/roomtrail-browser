@@ -39,6 +39,15 @@ const server = http.createServer((req, res) => {
     res.end("window.roomtrailTrackerRequestSeen = true;");
     return;
   }
+  if (req.url === "/roomtrail-smoke-sw.js") {
+    res.writeHead(200, {
+      "content-type": "application/javascript",
+      "cache-control": "no-store",
+      "service-worker-allowed": "/"
+    });
+    res.end("self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));");
+    return;
+  }
   if (req.url.startsWith("/toolbar-csp")) {
     counts.toolbarCsp++;
     res.writeHead(200, { "content-type": "application/javascript", "cache-control": "no-store" });
@@ -103,6 +112,12 @@ async function cdpFor(target) {
     if (message.error) reject(new Error(message.error.message));
     else resolve(message.result);
   });
+  const rejectPending = reason => {
+    for (const request of pending.values()) request.reject(reason);
+    pending.clear();
+  };
+  socket.addEventListener("close", () => rejectPending(new Error("Target closed before a CDP response")));
+  socket.addEventListener("error", () => rejectPending(new Error("CDP WebSocket failed before a response")));
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
@@ -120,7 +135,9 @@ async function cdpFor(target) {
       const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
       socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true, allowUnsafeEvalBlockedByCSP: false } }));
       return result.then(response => {
-        if (response.result?.exceptionDetails) throw new Error(response.result.exceptionDetails.text);
+        if (response.exceptionDetails) {
+          throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || "Runtime evaluation failed");
+        }
         return response.result?.value;
       });
     },
@@ -132,6 +149,58 @@ async function metrics() {
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
   return response.json();
 }
+async function boundedEvaluation(client, expression, timeout = 5000) {
+  let timer;
+  try {
+    return await Promise.race([
+      client.evaluate(expression),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("CDP evaluation timed out")), timeout);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function serviceWorkerRegistrations(client) {
+  return boundedEvaluation(client, `navigator.serviceWorker.getRegistrations().then(registrations => registrations.map(registration => ({
+    scope: registration.scope,
+    active: registration.active?.state || null
+  })))`);
+}
+function isTransientCdpError(error) {
+  return /Cannot find context|Execution context|Inspected target|Target closed|CDP (WebSocket failed|evaluation timed out)/i.test(String(error));
+}
+async function retryServiceWorkerRegistrations(client) {
+  try {
+    return await serviceWorkerRegistrations(client);
+  } catch (error) {
+    if (isTransientCdpError(error)) return null;
+    throw error;
+  }
+}
+async function seedServiceWorker(client, label) {
+  if (!await boundedEvaluation(client, `"serviceWorker" in navigator`)) {
+    throw new Error(`Service-worker lifecycle unsupported in ${label}: navigator.serviceWorker is unavailable`);
+  }
+  try {
+    const registration = await boundedEvaluation(client, `Promise.race([
+      navigator.serviceWorker.register("/roomtrail-smoke-sw.js", { scope: "/" })
+        .then(() => ({ ok: true }))
+        .catch(error => ({ ok: false, error: String(error) })),
+      new Promise(resolve => setTimeout(() => resolve({ ok: false, error: "registration timed out" }), 10000))
+    ])`, 12000);
+    if (!registration?.ok) throw new Error(registration?.error || "registration returned no result");
+    return await waitFor(async () => {
+      const registrations = await retryServiceWorkerRegistrations(client);
+      return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+    }, `${label} service worker activation`, app);
+  } catch (error) {
+    const classification = /SecurityError|secure (context|origin)|not supported/i.test(String(error)) ? "unsupported" : "unstable";
+    throw new Error(`Service-worker lifecycle ${classification} in ${label}: ${error.message || error}`);
+  }
+}
+
 async function pageTargets(debugPort) {
   const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
@@ -420,6 +489,7 @@ function launchApp(debugPort) {
     "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
+    `--unsafely-treat-insecure-origin-as-secure=http://publisher.example:${server.address().port}`,
     `--user-data-dir=${userDataDir}`
   ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
@@ -710,6 +780,9 @@ async function stopApp(child) {
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.siteFilteringPaused, false);
 
+  const preservedRegistrations = await seedServiceWorker(pageCdp, "preserved workspace");
+  assert.match(preservedRegistrations[0].scope, /^http:\/\/publisher\.example:/, "preserved worker should use the fixture origin");
+
   await cdp.evaluate('window.browserAPI.addWorkspace("Integration")');
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.name, "Integration", "new workspace should become active");
@@ -788,6 +861,8 @@ async function stopApp(child) {
     cacheStorage: "active"
   }, "the active workspace should contain every seeded store before Clear space");
   assert.equal((await metrics()).clearHttpCache.active, 1, "the active workspace's second fetch should use Chromium's HTTP cache");
+  const activeServiceWorkers = await seedServiceWorker(clearCdp, "selected workspace");
+  assert.match(activeServiceWorkers[0].scope, /^http:\/\/localhost:/, "the selected workspace worker should use the localhost fixture origin");
 
   stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   const activeWorkspaceId = stored.activeWorkspaceId;
@@ -817,8 +892,21 @@ async function stopApp(child) {
     cacheStorage: "separate"
   }, "the separate workspace should contain independently seeded stores");
   assert.equal((await metrics()).clearHttpCache.separate, 1, "the separate workspace's second fetch should use its HTTP cache");
+  const separateServiceWorkers = await seedServiceWorker(separateCdp, "separate workspace");
+  assert.equal(separateServiceWorkers[0].scope, activeServiceWorkers[0].scope, "both partitions should register the same fixture scope");
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace before Clear space", app);
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "active",
+    cookie: "roomtrailSmoke=active",
+    indexedDB: "active",
+    cacheStorage: "active"
+  }, "workspace switching must not remove the selected workspace's seeded stores before Clear space");
+  const selectedWorkersBeforeClear = await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(clearCdp);
+    return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+  }, "selected workspace service worker to remain active immediately before Clear space", app);
+  assert.equal(selectedWorkersBeforeClear[0].scope, activeServiceWorkers[0].scope, "workspace switching must preserve the selected workspace worker before Clear space");
 
   await cdp.evaluate("window.browserAPI.endWorkspace()");
   await waitFor(async () => {
@@ -845,6 +933,10 @@ async function stopApp(child) {
     indexedDB: null,
     cacheStorage: null
   }, "Clear space should remove cookies, local storage, IndexedDB, and Cache Storage from the active workspace");
+  await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(clearCdp);
+    return registrations && registrations.length === 0;
+  }, "selected workspace service-worker registrations to be cleared", app);
   await clearCdp.evaluate('fetch("/clear-http-cache?workspace=active", { cache: "force-cache" }).then(response => response.text())');
   assert.equal((await metrics()).clearHttpCache.active, 2, "Clear space should remove the active workspace's HTTP cache");
   await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
@@ -855,6 +947,11 @@ async function stopApp(child) {
     indexedDB: "separate",
     cacheStorage: "separate"
   }, "Clear space should not affect a separate workspace's cookies or site storage");
+  const survivingServiceWorkers = await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(separateCdp);
+    return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+  }, "separate workspace service-worker registration to remain active", app);
+  assert.equal(survivingServiceWorkers[0].scope, separateServiceWorkers[0].scope, "Clear space must preserve service workers in other partitions");
   await separateCdp.evaluate('fetch("/clear-http-cache?workspace=separate", { cache: "force-cache" }).then(response => response.text())');
   assert.equal((await metrics()).clearHttpCache.separate, 1, "Clear space should not affect a separate workspace's HTTP cache");
   separateCdp.close();
@@ -949,7 +1046,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, Cache Storage, and HTTP cache while preserving workspace configuration and a separately seeded workspace; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, and HTTP cache while preserving workspace configuration and a separately seeded workspace; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
