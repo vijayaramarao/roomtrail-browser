@@ -43,7 +43,7 @@ jobs:
         run: ./scripts/windows-installer-smoke.ps1
       - name: Smoke-test packaged browser on a local fixture
         run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Check real-site navigation and failure state
+      - name: Check localhost navigation failure and recovery states
         run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Store installer for evaluation
         id: upload
