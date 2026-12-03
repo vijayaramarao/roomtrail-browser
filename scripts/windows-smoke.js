@@ -35,7 +35,7 @@ const server = http.createServer((req, res) => {
     ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
     : "";
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
-  res.end(`<!doctype html><title>Local test page</title>${seedScript}<script src="${trackerUrl}"></script>`);
+  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}<script src="${trackerUrl}"></script>`);
 });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -105,6 +105,11 @@ async function pageTargets(debugPort) {
   const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
   return (await response.json()).filter(item => item.type === "page");
+}
+async function dispatchControlShortcut(target, key, code, shift = false) {
+  const modifiers = shift ? 10 : 2;
+  await target.command("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers });
+  await target.command("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
 }
 
 async function assertToolbarSemantics(cdp) {
@@ -279,6 +284,33 @@ const diagnostics = [];
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
+  assert.equal(state.pageZoomPercent, 100, "new tabs should start at 100% page zoom");
+
+  const zoomTabId = state.tabs.find(item => item.active).id;
+  const zoomUrl = state.activeUrl;
+  await cdp.evaluate("document.getElementById('address').focus()");
+  await dispatchControlShortcut(cdp, "+", "Equal", true);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus zoom from toolbar focus", app);
+  assert.equal(await cdp.evaluate("document.activeElement.id"), "address", "page zoom should preserve toolbar focus");
+  await dispatchControlShortcut(cdp, "0", "Digit0");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 reset from toolbar focus", app);
+
+  await pageCdp.evaluate("document.getElementById('zoom-focus').focus()");
+  await dispatchControlShortcut(pageCdp, "+", "Equal", true);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus page zoom", app);
+  assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "page zoom should preserve page focus");
+  await dispatchControlShortcut(pageCdp, "-", "Minus");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+Minus page zoom", app);
+  for (let i = 0; i < 20; i++) await dispatchControlShortcut(pageCdp, "+", "Equal", true);
+  assert.equal((await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent, 300, "page zoom should stop at 300%");
+  for (let i = 0; i < 30; i++) await dispatchControlShortcut(pageCdp, "-", "Minus");
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.pageZoomPercent, 50, "page zoom should stop at 50%");
+  assert.equal(state.tabs.find(item => item.active).id, zoomTabId, "zoom shortcuts should preserve the active tab");
+  assert.equal(state.activeUrl, zoomUrl, "zoom shortcuts should preserve the active page");
+  assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "bounded page zoom should preserve page focus");
+  await dispatchControlShortcut(pageCdp, "0", "Digit0");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 page zoom reset", app);
 
   const sourceTabId = state.tabs.find(item => item.active).id;
   const popupUrl = `http://publisher.example:${server.address().port}/popup-destination`;
@@ -411,7 +443,7 @@ const diagnostics = [];
     new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));

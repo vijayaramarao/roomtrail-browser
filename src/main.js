@@ -9,6 +9,8 @@ const { normalizedURL, isWebURL, hostnameOf, safeDownloadFilename, formatFilterD
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
+const PAGE_ZOOM_FACTORS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const DEFAULT_PAGE_ZOOM_INDEX = PAGE_ZOOM_FACTORS.indexOf(1);
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
@@ -92,6 +94,9 @@ class BrowserApp {
       }
     });
     this.window.contentView.addChildView(this.toolbar);
+    this.toolbar.webContents.on("before-input-event", (event, input) => {
+      this.handlePageZoomShortcut(event, input);
+    });
     this.toolbar.webContents.loadFile(path.join(__dirname, "index.html")).then(() => this.window.show());
     this.window.on("resize", () => this.layout());
     this.window.on("closed", () => { this.dispose(); if (browserApp === this) browserApp = null; });
@@ -101,6 +106,27 @@ class BrowserApp {
   activeWorkspace() { return this.workspaces.find(w => w.id === this.activeWorkspaceId); }
   visibleTabs() { return this.tabs.filter(t => t.workspaceId === this.activeWorkspaceId); }
   activeTab() { return this.tabs.find(t => t.id === this.activeTabId); }
+  handlePageZoomShortcut(event, input) {
+    if (input.type !== "keyDown" || !(input.control || input.meta) || input.alt) return false;
+    const key = input.key.toLowerCase();
+    const code = input.code;
+    let change = 0;
+    if (key === "+" || key === "=" || code === "NumpadAdd") change = 1;
+    else if (key === "-" || code === "NumpadSubtract") change = -1;
+    else if (key !== "0" && code !== "Numpad0") return false;
+    event.preventDefault();
+    const tab = this.activeTab();
+    if (!tab || tab.view.webContents.isDestroyed()) return true;
+    const currentFactor = tab.view.webContents.getZoomFactor();
+    const currentIndex = PAGE_ZOOM_FACTORS.reduce((nearest, factor, index) =>
+      Math.abs(factor - currentFactor) < Math.abs(PAGE_ZOOM_FACTORS[nearest] - currentFactor) ? index : nearest, DEFAULT_PAGE_ZOOM_INDEX);
+    const nextIndex = change === 0
+      ? DEFAULT_PAGE_ZOOM_INDEX
+      : Math.max(0, Math.min(PAGE_ZOOM_FACTORS.length - 1, currentIndex + change));
+    tab.view.webContents.setZoomFactor(PAGE_ZOOM_FACTORS[nextIndex]);
+    this.sendState();
+    return true;
+  }
   saveState() {
     for (const workspace of this.workspaces) {
       if (!workspace.restoreTabs) { workspace.savedTabs = []; workspace.selectedTab = 0; continue; }
@@ -240,7 +266,8 @@ class BrowserApp {
       activeHostname: hostnameOf(active?.view.webContents.getURL()),
       protectionEnabled: Boolean(blocker),
       siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(active.view.webContents.getURL()))),
-      activeError: active?.error || ""
+      activeError: active?.error || "",
+      pageZoomPercent: active ? Math.round(active.view.webContents.getZoomFactor() * 100) : 100
     };
   }
   sendState() {
@@ -276,6 +303,7 @@ class BrowserApp {
       return { action: "deny" };
     });
     view.webContents.on("before-input-event", (event, input) => {
+      if (this.handlePageZoomShortcut(event, input)) return;
       if (input.type !== "keyDown" || !(input.control || input.meta)) return;
       const key = input.key.toLowerCase();
       if (key === "l") { event.preventDefault(); this.toolbar.webContents.focus(); this.toolbar.webContents.send("browser:focus-address"); }
