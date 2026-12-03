@@ -28,6 +28,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
 - [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
+- [x] CI does not persist the checkout token for dependency install or build scripts; the later artifact download receives a read-only token only in that step. This reduces build-chain credential exposure and is not runtime application hardening.
 - [x] Document bounded Electron/Chromium and npm security-update triage, candidate evidence, blocked-update handling, and build-withholding conditions; this adds no patch SLA or supported release line.
 - [x] Document owner-approved provisional operational targets for weekly alert/Electron review, severity-based runtime assessment and tested-candidate timing, and monthly moderate/build-chain review; these are not guaranteed SLAs or update delivery.
 - [ ] Define and prove a stable support line, guaranteed vulnerability-response commitments, signed update delivery, and reviewed release authority/process.
