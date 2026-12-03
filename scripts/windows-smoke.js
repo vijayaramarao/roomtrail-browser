@@ -196,7 +196,7 @@ async function stopApp(child) {
     `http://dummy-array-user:dummy-array-password@publisher.example:${server.address().port}/legacy-selected?dummy-array-token=selected#dummy-array-fragment`
   ];
   fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(legacyWorkspaces));
-  const debugPort = await freePort();
+  let debugPort = await freePort();
   app = launchApp(debugPort);
 
   const target = await waitFor(async () => {
@@ -493,6 +493,8 @@ async function stopApp(child) {
   legalCdp?.close();
   legalCdp = null;
   await stopApp(app);
+  await delay(500);
+  debugPort = await freePort();
   stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   const activeStoredWorkspace = stored.workspaces.find(item => item.id === stored.activeWorkspaceId);
   activeStoredWorkspace.savedTabs[0] = privateAddress;
