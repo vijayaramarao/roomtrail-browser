@@ -112,6 +112,12 @@ async function cdpFor(target) {
     if (message.error) reject(new Error(message.error.message));
     else resolve(message.result);
   });
+  const rejectPending = reason => {
+    for (const request of pending.values()) request.reject(reason);
+    pending.clear();
+  };
+  socket.addEventListener("close", () => rejectPending(new Error("Target closed before a CDP response")));
+  socket.addEventListener("error", () => rejectPending(new Error("CDP WebSocket failed before a response")));
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
@@ -143,14 +149,27 @@ async function metrics() {
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
   return response.json();
 }
+async function boundedEvaluation(client, expression, timeout = 5000) {
+  let timer;
+  try {
+    return await Promise.race([
+      client.evaluate(expression),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("CDP evaluation timed out")), timeout);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function serviceWorkerRegistrations(client) {
-  return client.evaluate(`navigator.serviceWorker.getRegistrations().then(registrations => registrations.map(registration => ({
+  return boundedEvaluation(client, `navigator.serviceWorker.getRegistrations().then(registrations => registrations.map(registration => ({
     scope: registration.scope,
     active: registration.active?.state || null
   })))`);
 }
 function isTransientCdpError(error) {
-  return /Cannot find context|Execution context|Inspected target|Target closed/i.test(String(error));
+  return /Cannot find context|Execution context|Inspected target|Target closed|CDP (WebSocket failed|evaluation timed out)/i.test(String(error));
 }
 async function retryServiceWorkerRegistrations(client) {
   try {
@@ -161,16 +180,16 @@ async function retryServiceWorkerRegistrations(client) {
   }
 }
 async function seedServiceWorker(client, label) {
-  if (!await client.evaluate(`"serviceWorker" in navigator`)) {
+  if (!await boundedEvaluation(client, `"serviceWorker" in navigator`)) {
     throw new Error(`Service-worker lifecycle unsupported in ${label}: navigator.serviceWorker is unavailable`);
   }
   try {
-    const registration = await client.evaluate(`Promise.race([
+    const registration = await boundedEvaluation(client, `Promise.race([
       navigator.serviceWorker.register("/roomtrail-smoke-sw.js", { scope: "/" })
         .then(() => ({ ok: true }))
         .catch(error => ({ ok: false, error: String(error) })),
       new Promise(resolve => setTimeout(() => resolve({ ok: false, error: "registration timed out" }), 10000))
-    ])`);
+    ])`, 12000);
     if (!registration?.ok) throw new Error(registration?.error || "registration returned no result");
     return await waitFor(async () => {
       const registrations = await retryServiceWorkerRegistrations(client);
@@ -877,6 +896,17 @@ async function stopApp(child) {
   assert.equal(separateServiceWorkers[0].scope, activeServiceWorkers[0].scope, "both partitions should register the same fixture scope");
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace before Clear space", app);
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "active",
+    cookie: "roomtrailSmoke=active",
+    indexedDB: "active",
+    cacheStorage: "active"
+  }, "workspace switching must not remove the selected workspace's seeded stores before Clear space");
+  const selectedWorkersBeforeClear = await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(clearCdp);
+    return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+  }, "selected workspace service worker to remain active immediately before Clear space", app);
+  assert.equal(selectedWorkersBeforeClear[0].scope, activeServiceWorkers[0].scope, "workspace switching must preserve the selected workspace worker before Clear space");
 
   await cdp.evaluate("window.browserAPI.endWorkspace()");
   await waitFor(async () => {
