@@ -16,6 +16,8 @@ These controls reduce stale dependency and build-chain risk, but they are not eq
 
 Roomtrail does not perform background update checks. There is no signed installer or in-app updater yet, and no stable release line is currently supported. When an official release channel is established, update instructions and supported versions will be listed here. Until then, treat source on `main` and temporary CI artifacts as development builds, not supported security releases.
 
+Maintainers use the bounded [security update triage runbook](docs/SECURITY-UPDATE-RUNBOOK.md) to assess Electron/Chromium, npm, and build-chain proposals. It documents candidate evidence and withholding conditions without creating a patch deadline or completing the open support-cadence and release-process gate.
+
 ## Crash and diagnostic scope
 
 Roomtrail does not start Electron's crash-report upload service or configure a crash-upload endpoint. Ordinary app behavior does not log browsing URLs. When an active page renderer ends unexpectedly, Roomtrail keeps the browser/toolbar process and tab model alive and exposes only fixed `ERR_RENDERER_CRASHED` state and recovery UI; it does not expose the renderer termination reason, details, exit code, or a crash-specific URL field. Reload asks Electron to recover the existing tab. There is no upload, telemetry, external request, or automatic restart loop.

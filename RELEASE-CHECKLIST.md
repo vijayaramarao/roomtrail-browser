@@ -27,6 +27,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
 - [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
+- [x] Document bounded Electron/Chromium and npm security-update triage, candidate evidence, blocked-update handling, and build-withholding conditions; this adds no patch SLA or supported release line.
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
 - [ ] Sign the Windows package for distribution.
 - [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
