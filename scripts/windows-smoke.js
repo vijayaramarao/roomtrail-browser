@@ -12,10 +12,9 @@ if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-smoke-"));
 const legacyWorkspaces = [
-  { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"] },
+  { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"], restoreTabs: true, savedTabs: [], selectedTab: 1 },
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
 ];
-fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(legacyWorkspaces));
 const counts = { pages: 0, trackers: 0 };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
@@ -166,10 +165,8 @@ let pageCdp;
 let legalCdp;
 let clearCdp;
 const diagnostics = [];
-(async () => {
-  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
-  const debugPort = await freePort();
-  app = spawn(appPath, [
+function launchApp(debugPort) {
+  const child = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
     "--roomtrail-smoke-input",
@@ -179,8 +176,28 @@ const diagnostics = [];
     "--no-proxy-server",
     `--user-data-dir=${userDataDir}`
   ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
-  app.once("error", error => { throw error; });
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
+  child.once("error", error => { throw error; });
+  return child;
+}
+async function stopApp(child) {
+  if (!child || child.exitCode !== null) return;
+  try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  if (child.exitCode !== null) return;
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timed out waiting for Roomtrail to exit before restart")), 10000);
+    child.once("exit", () => { clearTimeout(timeout); resolve(); });
+  });
+}
+(async () => {
+  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
+  legacyWorkspaces[0].savedTabs = [
+    `http://dummy-array-user:dummy-array-password@publisher.example:${server.address().port}/legacy-first?dummy-array-token=first#dummy-array-fragment`,
+    `http://dummy-array-user:dummy-array-password@publisher.example:${server.address().port}/legacy-selected?dummy-array-token=selected#dummy-array-fragment`
+  ];
+  fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(legacyWorkspaces));
+  const debugPort = await freePort();
+  app = launchApp(debugPort);
 
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
@@ -215,12 +232,33 @@ const diagnostics = [];
   assert.match(legalText, /Copyright © 2026/, "legal notice should include the project copyright statement");
   assert.match(legalText, /Electron\/Chromium component credits/, "legal notice should link to Chromium credits");
 
-  let state = await cdp.evaluate("window.browserAPI.state()");
+  let state = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.length === 2 && /\/legacy-selected$/.test(current.activeUrl) ? current : null;
+  }, "legacy tabs and active selection to restore", app);
   assert.equal(state.activeWorkspaceId, "legacy-workspace-1", "legacy workspace order should select the first saved workspace");
   assert.deepEqual(state.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace"], "legacy workspaces should load without loss");
-  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off for legacy workspaces");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, true, "legacy opt-in restoration should remain enabled");
+  assert.equal(state.tabs.length, 2, "legacy saved tabs should restore without loss");
+  assert.match(state.activeUrl, /\/legacy-selected$/, "legacy active selection and path should survive query removal");
+  const migratedLegacy = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(Array.isArray(migratedLegacy), false, "legacy workspace array should be rewritten as the current settings envelope on load");
+  assert.equal(migratedLegacy.activeWorkspaceId, "legacy-workspace-1", "legacy migration should preserve the selected workspace");
+  assert.deepEqual(migratedLegacy.workspaces[0].unprotectedSites, ["already-paused.example"], "legacy migration should preserve filter exceptions");
+  assert.equal(migratedLegacy.workspaces[0].selectedTab, 1, "legacy migration should preserve the selected tab index");
+  assert.deepEqual(migratedLegacy.workspaces[0].savedTabs, [
+    `http://publisher.example:${server.address().port}/legacy-first`,
+    `http://publisher.example:${server.address().port}/legacy-selected`
+  ], "legacy saved addresses should retain scheme, host, port, and path while dropping credentials, queries, and fragments on disk");
+  assert.doesNotMatch(JSON.stringify(migratedLegacy), /dummy-array-user|dummy-array-password|dummy-array-token|dummy-array-fragment/, "legacy settings rewrite must remove dummy sensitive URL components");
   assert.equal(await cdp.evaluate('document.querySelectorAll("#tabs button button").length'), 0, "tab controls must not nest interactive buttons");
   await assertToolbarSemantics(cdp);
+  const inactiveLegacyTab = state.tabs.find(item => !item.active);
+  await cdp.evaluate(`window.browserAPI.closeTab(${JSON.stringify(inactiveLegacyTab.id)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1, "inactive legacy tab to close", app);
+  await delay(500);
+  counts.pages = 0;
+  counts.trackers = 0;
   const firstWorkspaceId = state.activeWorkspaceId;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
   const secondWorkspaceId = await waitFor(async () => {
@@ -429,32 +467,67 @@ const diagnostics = [];
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.name, "Integration", "new workspace should become active");
   assert.equal(state.tabs.length, 1, "new workspace should finish initializing its first tab");
   assert.equal(state.tabs[0].active, true, "the initialized workspace tab should be selected");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.restoreTabs, false, "tab restoration should default off for a new workspace");
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`);
   await waitFor(async () => (await metrics()).pages >= 4, "the same hostname in a fresh workspace", app);
   await delay(500);
   assert.equal((await metrics()).trackers, 1, "filter exceptions must not leak into another workspace");
   await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
-  const privateAddress = `http://user:secret@publisher.example:${server.address().port}/restore?token=retained#private-fragment`;
+  const privateAddress = `http://dummy-object-user:dummy-object-password@publisher.example:${server.address().port}/restore?dummy-object-token=private#dummy-object-fragment`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "live navigation to retain its query and fragment", app);
+  const expectedSavedAddress = `http://publisher.example:${server.address().port}/restore`;
   await waitFor(async () => {
     const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
-    return /\/restore\?token=retained$/.test(data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] || "");
-  }, "opt-in tab address persistence", app);
+    return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] === expectedSavedAddress;
+  }, "query-free opt-in tab address persistence", app);
   let stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   let saved = stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs[0];
-  assert.match(saved, /\?token=retained$/, "query parameters should be retained");
-  assert.doesNotMatch(saved, /user|secret|private-fragment/, "credentials and fragments must be removed");
+  assert.equal(saved, expectedSavedAddress, "current object-format settings should retain scheme, host, port, and path");
+  assert.doesNotMatch(JSON.stringify(stored), /dummy-object-user|dummy-object-password|dummy-object-token|dummy-object-fragment/, "current settings must omit dummy credentials, query, and fragment on disk");
+
+  cdp.close();
+  cdp = null;
+  pageCdp?.close();
+  pageCdp = null;
+  legalCdp?.close();
+  legalCdp = null;
+  await stopApp(app);
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  const activeStoredWorkspace = stored.workspaces.find(item => item.id === stored.activeWorkspaceId);
+  activeStoredWorkspace.savedTabs[0] = privateAddress;
+  activeStoredWorkspace.selectedTab = 0;
+  fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(stored, null, 2));
+  app = launchApp(debugPort);
+  const restartedTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail") || null;
+  }, "the restarted Roomtrail toolbar", app, 25000);
+  cdp = await cdpFor(restartedTarget);
+  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the restarted toolbar API", app);
+  const restartedState = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
+    return current?.activeUrl === expectedSavedAddress ? current : null;
+  }, "the sanitized address to restore after restart", app);
+  assert.equal(restartedState.workspaces.find(item => item.id === restartedState.activeWorkspaceId)?.name, "Integration", "restart should preserve the active workspace");
+  assert.deepEqual(restartedState.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace", "Integration"], "object-format migration should preserve all workspaces");
+  assert.equal(restartedState.tabs.find(item => item.active)?.active, true, "restart should preserve an active restored tab");
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs[0], expectedSavedAddress, "legacy object-format saved state should be rewritten query-free on load");
+  assert.deepEqual(stored.workspaces.find(item => item.id === "legacy-workspace-1").unprotectedSites, ["already-paused.example"], "object-format migration should preserve filter exceptions");
+  assert.doesNotMatch(JSON.stringify(stored), /dummy-object-user|dummy-object-password|dummy-object-token|dummy-object-fragment/, "object-format load migration must remove dummy sensitive URL components from disk");
   await cdp.evaluate("window.browserAPI.setRestoreTabs(false)");
   stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   assert.deepEqual(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs, [], "opt-out should delete saved addresses");
 
   await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
-  const clearAddress = `http://user:secret@publisher.example:${server.address().port}/restore?token=clear#private-fragment`;
+  const clearAddress = `http://dummy-clear-user:dummy-clear-password@publisher.example:${server.address().port}/restore?dummy-clear-token=value#dummy-clear-fragment`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearAddress)})`);
   const clearTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url.includes("/restore?token=clear")) || null;
+    return (await response.json()).find(item => item.type === "page" && item.url.includes("/restore?dummy-clear-token=value")) || null;
   }, "the tab with fixture site data", app);
   clearCdp = await cdpFor(clearTarget);
   await waitFor(async () => await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')").catch(() => null) === "present", "fixture storage to be written", app);
@@ -535,7 +608,7 @@ const diagnostics = [];
   }, "normal Reload to recover the local page without changing workspace or tab", app);
   await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "successful recovery to clear the crash UI", app);
   await assertToolbarSemantics(cdp);
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));

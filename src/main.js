@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, hostnameOf, safeDownloadFilename, formatFilterDebug } = require("./navigation");
+const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug } = require("./navigation");
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
@@ -52,7 +52,18 @@ function loadWorkspaces() {
       savedTabs: w.restoreTabs === true && Array.isArray(w.savedTabs) ? w.savedTabs.map(sanitizeSavedURL).filter(Boolean).slice(0, 50) : [],
       selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
     })) : [];
-    if (valid.length) return { workspaces: valid, activeWorkspaceId: !Array.isArray(parsed) && valid.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : valid[0].id };
+    if (valid.length) {
+      const activeWorkspaceId = !Array.isArray(parsed) && valid.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : valid[0].id;
+      const normalized = { activeWorkspaceId, workspaces: valid };
+      const needsRewrite = Array.isArray(parsed) || JSON.stringify(parsed) !== JSON.stringify(normalized);
+      if (needsRewrite) {
+        // Rewrite legacy/current settings immediately so sensitive URL components
+        // do not remain on disk until a later user action happens to save state.
+        try { saveWorkspaces(valid, activeWorkspaceId); }
+        catch { console.error("[roomtrail] Could not rewrite sanitized workspace settings; sensitive URL components may remain on disk until a later save or restart."); }
+      }
+      return normalized;
+    }
   } catch {}
   const defaults = [
     { id: newId(), name: "Workspace 1", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] },
@@ -61,18 +72,16 @@ function loadWorkspaces() {
   saveWorkspaces(defaults, defaults[0].id);
   return { workspaces: defaults, activeWorkspaceId: defaults[0].id };
 }
-function sanitizeSavedURL(value) {
-  if (typeof value !== "string") return "";
-  try {
-    const url = new URL(value);
-    if (!/^https?:$/.test(url.protocol)) return "";
-    url.username = ""; url.password = ""; url.hash = "";
-    return url.href;
-  } catch { return ""; }
-}
 function saveWorkspaces(list, activeWorkspaceId) {
-  fs.mkdirSync(path.dirname(dataFile()), { recursive: true });
-  fs.writeFileSync(dataFile(), JSON.stringify({ activeWorkspaceId, workspaces: list }, null, 2), { mode: 0o600 });
+  const file = dataFile();
+  const temporary = `${file}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(temporary, JSON.stringify({ activeWorkspaceId, workspaces: list }, null, 2), { mode: 0o600 });
+    fs.renameSync(temporary, file);
+  } finally {
+    try { fs.rmSync(temporary, { force: true }); } catch {}
+  }
 }
 class BrowserApp {
   constructor() {

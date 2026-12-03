@@ -34,6 +34,21 @@ function hostnameOf(value) {
   }
 }
 
+function sanitizeSavedURL(value) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
 function safeDownloadFilename(value) {
   const leaf = String(value ?? "").split(/[\\/]/).pop() || "";
   const filename = leaf
@@ -56,4 +71,4 @@ function formatFilterDebug(details = {}, contentsId, paused = false) {
   return `[roomtrail-filter-check] request=${requestType} host=${hostnameOf(details?.url)} source=${hostnameOf(details?.referrer)} contents=${safeContentsId} paused=${paused === true}`;
 }
 
-module.exports = { normalizedURL, isWebURL, hostnameOf, safeDownloadFilename, formatFilterDebug };
+module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug };

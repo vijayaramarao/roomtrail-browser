@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, hostnameOf, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
+const { normalizedURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -22,6 +22,15 @@ assert.equal(normalizedURL("example.com"), "https://example.com/");
 assert.equal(normalizedURL("https://example.com/path"), "https://example.com/path");
 assert.equal(normalizedURL("privacy browser"), "https://duckduckgo.com/?q=privacy%20browser");
 assert.equal(hostnameOf("https://Sub.Example.com./path"), "sub.example.com");
+
+assert.equal(
+  sanitizeSavedURL("https://dummy-user:dummy-password@sub.example.test:8443/kept/path?dummy-token=private#dummy-fragment"),
+  "https://sub.example.test:8443/kept/path"
+);
+assert.equal(sanitizeSavedURL("http://example.test/path?changes=app-state"), "http://example.test/path");
+for (const value of ["file:///private/path", "about:blank", "not a URL", null]) {
+  assert.equal(sanitizeSavedURL(value), "", `non-HTTP(S) saved URL rejected: ${String(value)}`);
+}
 
 for (const [suggestion, expected] of [
   ["report.pdf", "report.pdf"], ["archive.tar.gz", "archive.tar.gz"], [".env", ".env"],
@@ -61,4 +70,4 @@ function request(url, type, sourceUrl = "https://publisher.example/article") {
 assert.equal(blocker.match(request("https://google-analytics.com/g/collect", "script")).match, true);
 assert.equal(blocker.match(request("https://ad.doubleclick.net/pagead/id", "image")).match, true);
 assert.equal(blocker.match(request("https://publisher.example/content.js", "script")).match, false);
-process.stdout.write("Privacy checks passed: local paths/schemes rejected; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
+process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs omit credentials, queries, and fragments; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
