@@ -172,6 +172,69 @@ async function boundedEvaluation(client, expression, timeout = 5000) {
     clearTimeout(timer);
   }
 }
+const permissionMatrixExpression = `(async () => {
+  const timeout = (promise, milliseconds = 5000) => Promise.race([
+    promise,
+    new Promise(resolve => setTimeout(() => resolve({ status: "timed-out" }), milliseconds))
+  ]);
+  const permissionState = async descriptor => {
+    if (typeof navigator.permissions?.query !== "function") return { supported: false, reason: "Permissions API unavailable" };
+    try {
+      return { supported: true, state: (await navigator.permissions.query(descriptor)).state };
+    } catch (error) {
+      return { supported: false, reason: error?.name || String(error) };
+    }
+  };
+  const deniedProbe = async (apiAvailable, descriptor, request) => {
+    if (!apiAvailable) return { supported: false, reason: "API unavailable" };
+    const permission = await permissionState(descriptor);
+    if (!permission.supported) return permission;
+    if (permission.state !== "denied") return { supported: true, permissionState: permission.state, status: "precondition-not-denied" };
+    const outcome = await timeout(request());
+    return { supported: true, permissionState: permission.state, ...outcome };
+  };
+  const rejected = promise => promise.then(
+    () => ({ status: "granted" }),
+    error => ({ status: "rejected", errorName: error?.name || "Error" })
+  );
+  const stopGrantedStream = promise => promise.then(stream => {
+    stream.getTracks().forEach(track => track.stop());
+    return { status: "granted" };
+  }, error => ({ status: "rejected", errorName: error?.name || "Error" }));
+  const geolocation = await deniedProbe(typeof navigator.geolocation?.getCurrentPosition === "function", { name: "geolocation" }, () => new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(
+      () => resolve({ status: "granted" }),
+      error => resolve({ status: error?.code === 1 ? "denied" : "rejected", errorCode: error?.code ?? null }),
+      { enableHighAccuracy: false, maximumAge: 0, timeout: 4000 }
+    );
+  }));
+  const notification = await deniedProbe(typeof globalThis.Notification?.requestPermission === "function", { name: "notifications" }, () => Notification.requestPermission().then(status => ({ status })));
+  const microphone = await deniedProbe(typeof navigator.mediaDevices?.getUserMedia === "function", { name: "microphone" }, () => stopGrantedStream(navigator.mediaDevices.getUserMedia({ audio: true })));
+  const camera = await deniedProbe(typeof navigator.mediaDevices?.getUserMedia === "function", { name: "camera" }, () => stopGrantedStream(navigator.mediaDevices.getUserMedia({ video: true })));
+  const clipboardRead = await deniedProbe(typeof navigator.clipboard?.readText === "function", { name: "clipboard-read" }, () => rejected(navigator.clipboard.readText()));
+  const midiSysex = await deniedProbe(typeof navigator.requestMIDIAccess === "function", { name: "midi", sysex: true }, () => rejected(navigator.requestMIDIAccess({ sysex: true })));
+  return { notification, geolocation, microphone, camera, clipboardRead, midiSysex };
+})()`;
+
+async function assertPermissionMatrix(client, label) {
+  const matrix = await boundedEvaluation(client, permissionMatrixExpression, 35000);
+  for (const [name, outcome] of Object.entries(matrix)) {
+    assert.equal(outcome.supported, true, `${label} ${name} API and permission descriptor should be supported`);
+    assert.equal(outcome.permissionState, "denied", `${label} ${name} should report an explicit denied permission state before access`);
+    assert.notEqual(outcome.status, "timed-out", `${label} ${name} denial should complete within the bounded timeout`);
+    assert.notEqual(outcome.status, "precondition-not-denied", `${label} ${name} must not be invoked unless denial is established first`);
+  }
+  assert.equal(matrix.notification.status, "denied", `${label} notification request should be denied`);
+  assert.deepEqual({ status: matrix.geolocation.status, errorCode: matrix.geolocation.errorCode }, { status: "denied", errorCode: 1 }, `${label} geolocation request should return PERMISSION_DENIED`);
+  for (const name of ["microphone", "camera", "clipboardRead"]) {
+    assert.deepEqual({ status: matrix[name].status, errorName: matrix[name].errorName }, { status: "rejected", errorName: "NotAllowedError" }, `${label} ${name} request should reject with NotAllowedError`);
+  }
+  assert.equal(matrix.midiSysex.status, "rejected", `${label} MIDI SysEx request should reject`);
+  assert.ok(["NotAllowedError", "SecurityError"].includes(matrix.midiSysex.errorName), `${label} MIDI SysEx denial should use a permission-denial exception`);
+  process.stdout.write(`Permission matrix denied in ${label}: ${JSON.stringify(matrix)}\n`);
+  return matrix;
+}
+
 async function serviceWorkerRegistrations(client) {
   return boundedEvaluation(client, `navigator.serviceWorker.getRegistrations().then(registrations => registrations.map(registration => ({
     scope: registration.scope,
@@ -881,6 +944,24 @@ async function stopApp(child) {
   assert.equal(saved, expectedSavedAddress, "current object-format settings should retain scheme, host, port, and path");
   assert.doesNotMatch(JSON.stringify(stored), /dummy-object-user|dummy-object-password|dummy-object-token|dummy-object-fragment/, "current settings must omit dummy credentials, query, and fragment on disk");
 
+  const permissionUrl = `http://localhost:${server.address().port}/permissions`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
+  const initialPermissionTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url === permissionUrl) || null;
+  }, "the initial local permission test page", app);
+  pageCdp.close();
+  pageCdp = await cdpFor(initialPermissionTarget);
+  assert.equal(await pageCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
+  await assertPermissionMatrix(pageCdp, "initial workspace before restart");
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "private live address before restart", app);
+  await waitFor(async () => {
+    const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+    return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] === expectedSavedAddress;
+  }, "sanitized saved address after the initial permission matrix", app);
+
   cdp.close();
   cdp = null;
   pageCdp?.close();
@@ -1059,28 +1140,22 @@ async function stopApp(child) {
   assert.equal(survivingServiceWorkers[0].scope, separateServiceWorkers[0].scope, "Clear space must preserve service workers in other partitions");
   await separateCdp.evaluate('fetch("/clear-http-cache?workspace=separate", { cache: "force-cache" }).then(response => response.text())');
   assert.equal((await metrics()).clearHttpCache.separate, 1, "Clear space should not affect a separate workspace's HTTP cache");
-  separateCdp.close();
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the cleared workspace after isolation checks", app);
-  const permissionUrl = `http://localhost:${server.address().port}/permissions`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
-  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the local permission test page", app);
-  assert.equal(await clearCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
-  assert.equal(await clearCdp.evaluate("typeof Notification.requestPermission"), "function", "Notification permission API should be available");
-  const notificationPermission = await clearCdp.evaluate(`Promise.race([
-    Notification.requestPermission(),
-    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
-  ])`);
-  assert.equal(notificationPermission, "denied", "notification permission requests should be denied without prompting");
-  assert.equal(await clearCdp.evaluate("typeof navigator.mediaDevices?.getUserMedia"), "function", "media permission API should be available");
-  const mediaPermission = await clearCdp.evaluate(`Promise.race([
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-      stream.getTracks().forEach(track => track.stop());
-      return "granted";
-    }, error => error.name),
-    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
-  ])`);
-  assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
+  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the restarted local permission test page", app);
+  assert.equal(await clearCdp.evaluate("isSecureContext"), true, "localhost fixture should remain a secure context after restart");
+  await assertPermissionMatrix(clearCdp, "same workspace after restart");
+  await assertPermissionMatrix(clearCdp, "same restarted workspace after repeated requests");
+
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace permission check", app);
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
+  await waitFor(async () => await separateCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the separate workspace permission test page", app);
+  await assertPermissionMatrix(separateCdp, "separate workspace after restart");
+  separateCdp.close();
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace after permission isolation checks", app);
 
   const crashUrl = `http://localhost:${server.address().port}/crash-privacy`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(crashUrl)})`);
@@ -1151,7 +1226,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
