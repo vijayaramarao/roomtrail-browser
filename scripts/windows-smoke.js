@@ -107,6 +107,44 @@ async function pageTargets(debugPort) {
   return (await response.json()).filter(item => item.type === "page");
 }
 
+async function assertToolbarSemantics(cdp) {
+  const snapshot = await cdp.evaluate(`(async () => {
+    const state = await window.browserAPI.state();
+    const controls = [...document.querySelectorAll(".chrome button, .chrome input")].map(control => {
+      const labels = control.labels ? [...control.labels].map(label => label.textContent.trim()).filter(Boolean) : [];
+      const name = (control.getAttribute("aria-label") || "").trim()
+        || labels.join(" ").trim()
+        || control.textContent.trim()
+        || (control.getAttribute("title") || "").trim();
+      return { id: control.id, className: control.className, name };
+    });
+    const tablist = selector => [...document.querySelectorAll(selector)].map(item => ({
+      id: item.dataset.workspaceId || item.dataset.tabId,
+      selected: item.getAttribute("aria-selected"),
+      tabIndex: item.tabIndex
+    }));
+    return {
+      controls,
+      workspaces: tablist("#workspaces [role=tab]"),
+      tabs: tablist("#tabs [role=tab]"),
+      activeWorkspaceId: state.activeWorkspaceId,
+      activeTabId: state.tabs.find(tab => tab.active)?.id || null
+    };
+  })()`);
+  const unnamed = snapshot.controls.filter(control => !control.name);
+  assert.deepEqual(unnamed, [], `every interactive toolbar control should have a non-empty accessible name: ${JSON.stringify(unnamed)}`);
+  for (const [name, items, activeId] of [
+    ["workspace", snapshot.workspaces, snapshot.activeWorkspaceId],
+    ["open-tab", snapshot.tabs, snapshot.activeTabId]
+  ]) {
+    assert.equal(items.filter(item => item.selected === "true").length, 1, `${name} tablist should have exactly one selected item`);
+    assert.equal(items.filter(item => item.tabIndex === 0).length, 1, `${name} tablist should have exactly one item in the tab order`);
+    assert.equal(items.find(item => item.selected === "true")?.id, activeId, `${name} DOM selection should agree with app state`);
+    assert.equal(items.find(item => item.tabIndex === 0)?.id, activeId, `${name} tab stop should agree with app state`);
+  }
+  return snapshot;
+}
+
 let app;
 let cdp;
 let pageCdp;
@@ -165,17 +203,64 @@ const diagnostics = [];
   assert.deepEqual(state.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace"], "legacy workspaces should load without loss");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off for legacy workspaces");
   assert.equal(await cdp.evaluate('document.querySelectorAll("#tabs button button").length'), 0, "tab controls must not nest interactive buttons");
+  await assertToolbarSemantics(cdp);
   const firstWorkspaceId = state.activeWorkspaceId;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId !== firstWorkspaceId, "ArrowRight workspace navigation", app);
+  const secondWorkspaceId = await waitFor(async () => {
+    const result = await cdp.evaluate(`(async () => {
+      const current = await window.browserAPI.state();
+      return current.activeWorkspaceId !== ${JSON.stringify(firstWorkspaceId)}
+        && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId ? current.activeWorkspaceId : null;
+    })()`);
+    return result || null;
+  }, "ArrowRight workspace navigation and rerendered focus", app);
+  await assertToolbarSemantics(cdp);
   await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); })()`);
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === firstWorkspaceId, "ArrowLeft workspace navigation", app);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.activeWorkspaceId === ${JSON.stringify(firstWorkspaceId)}
+      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
+  })()`), "ArrowLeft workspace navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.activeWorkspaceId === ${JSON.stringify(secondWorkspaceId)}
+      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
+  })()`), "End workspace navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.activeWorkspaceId === ${JSON.stringify(firstWorkspaceId)}
+      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
+  })()`), "Home workspace navigation and rerendered focus", app);
+  await assertToolbarSemantics(cdp);
   await cdp.evaluate("window.browserAPI.newTab()");
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 2, "second tab for keyboard navigation", app);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.length === 2 && document.querySelectorAll("#tabs [role=tab]").length === 2;
+  })()`), "second rendered tab for keyboard navigation", app);
   state = await cdp.evaluate("window.browserAPI.state()");
   const secondTabId = state.tabs.find(item => item.active).id;
+  const firstTabId = state.tabs.find(item => !item.active).id;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.find(item => item.id === secondTabId)?.active, "ArrowRight tab navigation", app);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.find(item => item.id === ${JSON.stringify(secondTabId)})?.active
+      && document.activeElement?.dataset.tabId === ${JSON.stringify(secondTabId)};
+  })()`), "ArrowRight tab navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.find(item => item.id === ${JSON.stringify(firstTabId)})?.active
+      && document.activeElement?.dataset.tabId === ${JSON.stringify(firstTabId)};
+  })()`), "Home tab navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.find(item => item.id === ${JSON.stringify(secondTabId)})?.active
+      && document.activeElement?.dataset.tabId === ${JSON.stringify(secondTabId)};
+  })()`), "End tab navigation and rerendered focus", app);
+  await assertToolbarSemantics(cdp);
   assert.match(await cdp.evaluate("document.getElementById('close-active-tab').getAttribute('aria-label')"), /^Close active tab:/, "active-tab close control should have an accessible name");
   await cdp.evaluate("document.getElementById('close-active-tab').click()");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1, "close active tab action", app);
@@ -326,7 +411,7 @@ const diagnostics = [];
     new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
-  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));

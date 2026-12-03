@@ -22,7 +22,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
-- [x] Workspace/tab controls support arrow-key navigation; tabs and close-active control have separate accessible names and no nested interactive elements.
+- [x] Packaged Windows local-fixture smoke checks representative toolbar semantics: non-empty button/input names, exactly one selected item and tab stop per workspace/open-tab tablist matching app state, Arrow/Home/End navigation, and intended focus after state-driven rerenders.
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
 - [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
@@ -34,7 +34,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Verify NSIS uninstall retains representative pre-existing workspace configuration and profile data by default on an isolated Windows runner; document that manual profile removal is required to delete it.
 - [x] Verify the opt-in filter-debug formatter omits URL credentials, ports, paths, queries, and fragments; document current crash-upload and CI diagnostic behavior.
 - [x] Unit-check page-suggested download filenames before they become native save-dialog defaults: strip path/traversal components, controls/newlines, Windows-invalid punctuation and trailing dots/spaces; fall back for empty/dot names and reserved Windows device basenames including extensions. This does not verify full download handling, file contents, or malware safety.
-- [ ] Review data flows, accessibility, crash/log behavior, broad popup/scheme handling, and site breakage.
+- [ ] Review data flows, broad accessibility, crash/log behavior, broad popup/scheme handling, and site breakage. The focused toolbar smoke is not screen-reader, contrast, zoom, full keyboard, or WCAG-compliance coverage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 
 ## Before broad release
