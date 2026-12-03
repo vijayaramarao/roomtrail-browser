@@ -92,7 +92,7 @@ async function cdpFor(target) {
     evaluate(expression) {
       const id = nextId++;
       const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
-      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
+      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true, allowUnsafeEvalBlockedByCSP: false } }));
       return result.then(response => {
         if (response.result?.exceptionDetails) throw new Error(response.result.exceptionDetails.text);
         return response.result?.value;
