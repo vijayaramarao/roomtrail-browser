@@ -15,7 +15,7 @@ const legacyWorkspaces = [
   { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"], restoreTabs: true, savedTabs: [], selectedTab: 1 },
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
 ];
-const counts = { pages: 0, trackers: 0 };
+const counts = { pages: 0, trackers: 0, toolbarCsp: 0 };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -26,6 +26,12 @@ const server = http.createServer((req, res) => {
     counts.trackers++;
     res.writeHead(200, { "content-type": "application/javascript", "cache-control": "no-store" });
     res.end("window.roomtrailTrackerRequestSeen = true;");
+    return;
+  }
+  if (req.url.startsWith("/toolbar-csp")) {
+    counts.toolbarCsp++;
+    res.writeHead(200, { "content-type": "application/javascript", "cache-control": "no-store" });
+    res.end("window.roomtrailRemoteScriptRan = true;");
     return;
   }
   counts.pages++;
@@ -86,7 +92,7 @@ async function cdpFor(target) {
     evaluate(expression) {
       const id = nextId++;
       const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
-      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
+      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true, allowUnsafeEvalBlockedByCSP: false } }));
       return result.then(response => {
         if (response.result?.exceptionDetails) throw new Error(response.result.exceptionDetails.text);
         return response.result?.value;
@@ -141,6 +147,69 @@ async function assertToolbarSemantics(cdp) {
     assert.equal(items.find(item => item.tabIndex === 0)?.id, activeId, `${name} tab stop should agree with app state`);
   }
   return snapshot;
+}
+
+async function assertToolbarCsp(cdp) {
+  const fixtureURL = `http://127.0.0.1:${server.address().port}/toolbar-csp`;
+  const result = await cdp.evaluate(`(async () => {
+    const violations = [];
+    const onViolation = event => violations.push({ directive: event.effectiveDirective, blockedURI: event.blockedURI });
+    document.addEventListener("securitypolicyviolation", onViolation);
+    const inline = document.createElement("script");
+    inline.textContent = "window.roomtrailInlineScriptRan = true";
+    document.head.append(inline);
+    let evalBlocked = false;
+    try { eval("window.roomtrailEvalRan = true"); } catch { evalBlocked = true; }
+    const remote = document.createElement("script");
+    remote.src = ${JSON.stringify(fixtureURL + "/script.js")};
+    document.head.append(remote);
+    const image = document.createElement("img");
+    image.src = ${JSON.stringify(fixtureURL + "/image.png")};
+    document.body.append(image);
+    const unavailableLocal = document.createElement("script");
+    unavailableLocal.src = "roomtrail://toolbar/not-allowlisted.js";
+    const localRejected = new Promise(resolve => {
+      unavailableLocal.addEventListener("error", () => resolve(true), { once: true });
+      unavailableLocal.addEventListener("load", () => resolve(false), { once: true });
+      setTimeout(() => resolve(false), 1000);
+    });
+    document.head.append(unavailableLocal);
+    const form = document.createElement("form");
+    form.action = ${JSON.stringify(fixtureURL + "/form")};
+    form.method = "post";
+    document.body.append(form);
+    form.submit();
+    let fetchRejected = false;
+    try { await fetch(${JSON.stringify(fixtureURL + "/fetch")}); } catch { fetchRejected = true; }
+    const nonAllowlistedLocalRejected = await localRejected;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    document.removeEventListener("securitypolicyviolation", onViolation);
+    inline.remove(); remote.remove(); image.remove(); unavailableLocal.remove(); form.remove();
+    return {
+      inlineRan: window.roomtrailInlineScriptRan === true,
+      evalRan: window.roomtrailEvalRan === true,
+      evalBlocked,
+      remoteRan: window.roomtrailRemoteScriptRan === true,
+      fetchRejected,
+      nonAllowlistedLocalRejected,
+      toolbarStillActive: Boolean(window.browserAPI) && document.getElementById("address-form") !== null,
+      violations
+    };
+  })()`);
+  assert.equal(result.inlineRan, false, "toolbar CSP should block injected inline script");
+  assert.equal(result.evalRan, false, "toolbar CSP should block eval execution");
+  assert.equal(result.evalBlocked, true, "toolbar CSP should reject eval");
+  assert.equal(result.remoteRan, false, "toolbar CSP should block remote script");
+  assert.equal(result.fetchRejected, true, "toolbar CSP should block remote connections");
+  assert.equal(result.nonAllowlistedLocalRejected, true, "toolbar protocol should reject non-allowlisted local resources");
+  assert.equal(result.toolbarStillActive, true, "toolbar should remain functional after blocked CSP probes");
+  const directives = new Set(result.violations.map(item => item.directive));
+  assert.ok(directives.has("script-src-elem"), `toolbar CSP should report blocked script elements: ${JSON.stringify(result.violations)}`);
+  assert.ok(directives.has("img-src"), `toolbar CSP should report blocked remote images: ${JSON.stringify(result.violations)}`);
+  assert.ok(directives.has("connect-src"), `toolbar CSP should report blocked remote connections: ${JSON.stringify(result.violations)}`);
+  assert.ok(directives.has("form-action"), `toolbar CSP should report blocked form navigation: ${JSON.stringify(result.violations)}`);
+  await delay(250);
+  assert.equal(counts.toolbarCsp, 0, "blocked toolbar resources and form navigation must not reach the local fixture");
 }
 
 async function zoomFeedback(cdp) {
@@ -207,6 +276,8 @@ async function stopApp(child) {
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
+  await assertToolbarCsp(cdp);
+  await assertToolbarSemantics(cdp);
 
   await cdp.evaluate("window.browserAPI.openLegal()");
   const legalTarget = await waitFor(async () => {
@@ -504,7 +575,7 @@ async function stopApp(child) {
   const restartedTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url.startsWith("file:") && item.url.endsWith("/src/index.html")) || null;
+    return (await response.json()).find(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html") || null;
   }, "the restarted Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(restartedTarget);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the restarted toolbar API", app);
@@ -610,7 +681,7 @@ async function stopApp(child) {
   }, "normal Reload to recover the local page without changing workspace or tab", app);
   await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "successful recovery to clear the crash UI", app);
   await assertToolbarSemantics(cdp);
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
