@@ -22,6 +22,12 @@ Roomtrail does not perform background update checks. There is no signed installe
 
 Maintainers use the bounded [security update triage runbook](docs/SECURITY-UPDATE-RUNBOOK.md) to assess Electron/Chromium, npm, and build-chain proposals. It defines the terms, candidate evidence, withholding conditions, and provisional targets without creating a guaranteed patch SLA or completing the open stable-support and release-delivery gate.
 
+## Local toolbar Content Security Policy
+
+Roomtrail's packaged local toolbar uses a restrictive Content Security Policy as defense-in-depth: only its external JavaScript and stylesheet are allowed; inline/eval and remote scripts, connections and resources, objects, frames, workers, base changes, and form navigation are denied. An application-owned `roomtrail:` protocol exposes exactly `index.html`, `renderer.js`, and `style.css` under the toolbar origin, avoiding `file:` CSP's broader, non-path-scoped `'self'` semantics. The protocol handler rejects other methods, hosts, and paths and returns `nosniff` responses. The toolbar `WebContentsView` also retains sandboxing, context isolation, disabled Node integration, and main-process popup/navigation denial.
+
+The offline legal window keeps its separate data-document policy, and ordinary website tabs do not receive the toolbar policy. Static checks and a packaged localhost-only smoke exercise representative inline/eval script, remote script/image/fetch, form blocking, and rejection of a non-allowlisted local toolbar path without external traffic. Packaging integrity and the existing Electron isolation settings remain necessary. These bounded checks are not protection for arbitrary websites, a complete CSP bypass analysis, or a full XSS/security review.
+
 ## Crash and diagnostic scope
 
 Roomtrail does not start Electron's crash-report upload service or configure a crash-upload endpoint. Ordinary app behavior does not log browsing URLs. When an active page renderer ends unexpectedly, Roomtrail keeps the browser/toolbar process and tab model alive and exposes only fixed `ERR_RENDERER_CRASHED` state and recovery UI; it does not expose the renderer termination reason, details, exit code, or a crash-specific URL field. Reload asks Electron to recover the existing tab. There is no upload, telemetry, external request, or automatic restart loop.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, session } = require("electron");
+const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, protocol, session } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
@@ -12,10 +12,40 @@ const HOME_URL = "about:blank";
 const PAGE_ZOOM_FACTORS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const DEFAULT_PAGE_ZOOM_INDEX = PAGE_ZOOM_FACTORS.indexOf(1);
 const RENDERER_CRASH_ERROR = "ERR_RENDERER_CRASHED";
+const TOOLBAR_SCHEME = "roomtrail";
+const TOOLBAR_URL = `${TOOLBAR_SCHEME}://toolbar/index.html`;
+const TOOLBAR_RESOURCES = new Map([
+  ["/index.html", ["index.html", "text/html; charset=utf-8"]],
+  ["/renderer.js", ["renderer.js", "text/javascript; charset=utf-8"]],
+  ["/style.css", ["style.css", "text/css; charset=utf-8"]]
+]);
+protocol.registerSchemesAsPrivileged([{ scheme: TOOLBAR_SCHEME, privileges: { standard: true, secure: true, codeCache: true } }]);
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
 const ghosteryIPCHandlersRegistered = new Set();
+
+function registerToolbarProtocol() {
+  protocol.handle(TOOLBAR_SCHEME, request => {
+    const url = new URL(request.url);
+    const allowedRequest = url.hostname === "toolbar" && !url.username && !url.password && !url.port && !url.search && !url.hash && request.method === "GET";
+    const resource = allowedRequest ? TOOLBAR_RESOURCES.get(url.pathname) : null;
+    if (!resource) {
+      return new Response("Not found", {
+        status: 404,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    const [filename, contentType] = resource;
+    return new Response(fs.readFileSync(path.join(__dirname, filename)), {
+      headers: {
+        "Content-Type": contentType,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  });
+}
 
 function enableBlockingInSession(blocker, ses) {
   if (!blocker || blocker.isBlockingEnabled(ses)) return;
@@ -104,10 +134,14 @@ class BrowserApp {
       }
     });
     this.window.contentView.addChildView(this.toolbar);
+    this.toolbar.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    this.toolbar.webContents.on("will-navigate", (event, url) => {
+      if (url !== TOOLBAR_URL) event.preventDefault();
+    });
     this.toolbar.webContents.on("before-input-event", (event, input) => {
       this.handlePageZoomShortcut(event, input);
     });
-    this.toolbar.webContents.loadFile(path.join(__dirname, "index.html")).then(() => this.window.show());
+    this.toolbar.webContents.loadURL(TOOLBAR_URL).then(() => this.window.show());
     this.window.on("resize", () => this.layout());
     this.window.on("closed", () => { this.dispose(); if (browserApp === this) browserApp = null; });
     this.restoreWorkspace(this.activeWorkspace());
@@ -568,6 +602,7 @@ function registerIPC() {
   ipcMain.handle("browser:restore-tabs", (event, enabled) => fromToolbar(event) && browserApp.setRestoreTabs(enabled));
 }
 app.whenReady().then(() => {
+  registerToolbarProtocol();
   try { blocker = loadBlocker(); installSiteFilteringOverrides(); }
   catch (error) { console.error("Roomtrail content filtering could not be initialized:", error.message); }
   registerIPC();

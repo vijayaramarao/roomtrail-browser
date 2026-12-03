@@ -11,6 +11,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Local blank new tabs; searches only leave the app after user input.
 - [x] No analytics, telemetry, account, or sync code in the current build.
 - [x] Renderer sandboxing, context isolation, and web security enabled.
+- [x] Restrictive CSP, an allowlisted local `roomtrail:` resource protocol, and main-process navigation/popup guards are scoped to the packaged local toolbar; static and packaged localhost-only smoke checks cover toolbar startup/function plus representative blocked inline/eval script, remote script/image/fetch, form navigation, and a non-allowlisted local path. This is bounded defense-in-depth, not arbitrary-site protection or a full XSS review.
 
 ## Before a public beta
 
