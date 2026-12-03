@@ -5,7 +5,13 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug } = require("./navigation");
+const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
+
+const emitWarning = process.emitWarning.bind(process);
+process.emitWarning = (warning, ...args) => {
+  const sanitized = sanitizeNavigationWarning(warning);
+  return emitWarning(sanitized || warning, ...args);
+};
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
