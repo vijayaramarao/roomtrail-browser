@@ -21,7 +21,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Verify broader real-site compatibility and failure states across intended sites.
 - [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
-- [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
+- [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces, active selection, paths, or filter exceptions; focused saved-URL checks also cover current object-format settings and query-free restart restoration.
 - [x] Packaged Windows local-fixture smoke checks representative toolbar semantics: non-empty button/input names, exactly one selected item and tab stop per workspace/open-tab tablist matching app state, Arrow/Home/End navigation, and intended focus after state-driven rerenders.
 - [x] Packaged Windows local-fixture smoke checks Ctrl+Plus, Ctrl+Minus, and Ctrl+0 page zoom from page and toolbar focus, visible tab-specific percentage text, polite atomic change-status DOM state without tab-switch announcements, 50%–300% bounds, reset feedback, and focus/active-page stability.
 - [x] Provide a privacy-safe manual Windows accessibility protocol for keyboard, visible focus, screen-reader semantics/announcements, Contrast themes, zoom layout, and error/crash live regions; this records only protocol availability, not test execution or conformance.

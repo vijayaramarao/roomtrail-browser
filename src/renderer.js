@@ -117,7 +117,7 @@ function render(state) {
   if (document.activeElement !== address) address.value = state.activeUrl || "";
   const restoreTabs = byId("restore-tabs");
   restoreTabs.checked = Boolean(state.workspaces.find(w => w.id === state.activeWorkspaceId)?.restoreTabs);
-  restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials and fragments are removed; query parameters are retained and may be sensitive.";
+  restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials, query parameters, and fragments are removed.";
   byId("back").disabled = !state.tabs.find(t => t.active)?.canGoBack;
   byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
   document.title = state.activeTitle ? state.activeTitle + " — Roomtrail" : "Roomtrail";
