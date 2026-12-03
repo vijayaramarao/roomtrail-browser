@@ -35,7 +35,7 @@ const server = http.createServer((req, res) => {
     ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
     : "";
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
-  res.end(`<!doctype html><title>Local test page</title>${seedScript}<script src="${trackerUrl}"></script>`);
+  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}<script src="${trackerUrl}"></script>`);
 });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -106,7 +106,6 @@ async function pageTargets(debugPort) {
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
   return (await response.json()).filter(item => item.type === "page");
 }
-
 async function assertToolbarSemantics(cdp) {
   const snapshot = await cdp.evaluate(`(async () => {
     const state = await window.browserAPI.state();
@@ -157,6 +156,7 @@ const diagnostics = [];
   app = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
+    "--roomtrail-smoke-input",
     "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
@@ -279,6 +279,33 @@ const diagnostics = [];
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
+  assert.equal(state.pageZoomPercent, 100, "new tabs should start at 100% page zoom");
+
+  const zoomTabId = state.tabs.find(item => item.active).id;
+  const zoomUrl = state.activeUrl;
+  await cdp.evaluate("document.getElementById('address').focus()");
+  assert.equal(await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomIn')"), true, "packaged smoke input should be enabled");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus zoom from toolbar focus", app);
+  assert.equal(await cdp.evaluate("document.activeElement.id"), "address", "page zoom should preserve toolbar focus");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomReset')");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 reset from toolbar focus", app);
+
+  await pageCdp.evaluate("document.getElementById('zoom-focus').focus()");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus page zoom", app);
+  assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "page zoom should preserve page focus");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+Minus page zoom", app);
+  for (let i = 0; i < 20; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
+  assert.equal((await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent, 300, "page zoom should stop at 300%");
+  for (let i = 0; i < 30; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.pageZoomPercent, 50, "page zoom should stop at 50%");
+  assert.equal(state.tabs.find(item => item.active).id, zoomTabId, "zoom shortcuts should preserve the active tab");
+  assert.equal(state.activeUrl, zoomUrl, "zoom shortcuts should preserve the active page");
+  assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "bounded page zoom should preserve page focus");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomReset')");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 page zoom reset", app);
 
   const sourceTabId = state.tabs.find(item => item.active).id;
   const popupUrl = `http://publisher.example:${server.address().port}/popup-destination`;
@@ -411,7 +438,7 @@ const diagnostics = [];
     new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
   ])`);
   assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
