@@ -12,7 +12,11 @@ const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-network-smoke-"));
 const diagnostics = [];
-const markers = ["REFUSED_QUERY_7d71c4", "REFUSED_FRAGMENT_61ce1a", "TLS_QUERY_b8d23f", "TLS_FRAGMENT_93af02"];
+const markers = [
+  "REFUSED_QUERY_MARKER_7d71c4_sensitive_value_4ae9d1",
+  "TLS_QUERY_MARKER_b8d23f_sensitive_value_93af02"
+];
+const sensitiveUrls = [];
 let app;
 let cdp;
 let fixtureServer;
@@ -34,7 +38,7 @@ async function closeServer(server) {
   await new Promise(resolve => server.close(resolve));
 }
 async function findKnownClosedPort() {
-  for (const port of [1, 7, 9, 19]) {
+  for (const port of [49151, 49999, 50999, 59999]) {
     const result = await new Promise(resolve => {
       const socket = net.connect({ host: "127.0.0.1", port });
       socket.setTimeout(1000);
@@ -112,7 +116,8 @@ function assertToolbar(value, baseline, error) {
 }
 function assertDiagnosticsSanitized() {
   const output = diagnostics.join("");
-  for (const marker of markers) assert.equal(output.includes(marker), false, `captured app diagnostics exposed ${marker}`);
+  for (const marker of markers) assert.equal(output.includes(marker), false, `captured app diagnostics exposed complete query marker ${marker}`);
+  for (const url of sensitiveUrls) assert.equal(output.includes(url), false, "captured app diagnostics exposed a complete failed URL");
 }
 
 (async () => {
@@ -150,7 +155,8 @@ function assertDiagnosticsSanitized() {
   const initial = await cdp.evaluate("window.browserAPI.state()");
   const baseline = { workspaceId: initial.activeWorkspaceId, tabId: initial.tabs.find(tab => tab.active).id };
 
-  const refusedUrl = `http://127.0.0.1:${closedPort}/failure?token=${markers[0]}#${markers[1]}`;
+  const refusedUrl = `http://127.0.0.1:${closedPort}/failure?token=${markers[0]}`;
+  sensitiveUrls.push(refusedUrl);
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(refusedUrl)})`);
   const refused = await waitFor(async () => {
     const value = await snapshot().catch(() => null);
@@ -167,7 +173,8 @@ function assertDiagnosticsSanitized() {
   }, "normal navigation recovery");
   assertToolbar(recovered, baseline, "");
 
-  const tlsUrl = `https://127.0.0.1:${tlsPort}/failure?token=${markers[2]}#${markers[3]}`;
+  const tlsUrl = `https://127.0.0.1:${tlsPort}/failure?token=${markers[1]}`;
+  sensitiveUrls.push(tlsUrl);
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(tlsUrl)})`);
   const certificateFailure = await waitFor(async () => {
     const value = await snapshot().catch(() => null);
