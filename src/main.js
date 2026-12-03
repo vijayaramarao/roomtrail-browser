@@ -106,6 +106,17 @@ class BrowserApp {
   activeWorkspace() { return this.workspaces.find(w => w.id === this.activeWorkspaceId); }
   visibleTabs() { return this.tabs.filter(t => t.workspaceId === this.activeWorkspaceId); }
   activeTab() { return this.tabs.find(t => t.id === this.activeTabId); }
+  sendSmokeKeyboardShortcut(target, shortcut) {
+    if (!app.commandLine.hasSwitch("roomtrail-smoke-input")) return false;
+    const contents = target === "toolbar" ? this.toolbar.webContents : target === "page" ? this.activeTab()?.view.webContents : null;
+    const keyCode = { zoomIn: "+", zoomOut: "-", zoomReset: "0" }[shortcut];
+    if (!contents || contents.isDestroyed() || !keyCode) return false;
+    const modifiers = shortcut === "zoomIn" ? ["control", "shift"] : ["control"];
+    contents.focus();
+    contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+    contents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+    return true;
+  }
   handlePageZoomShortcut(event, input) {
     if (input.type !== "keyDown" || !(input.control || input.meta) || input.alt) return false;
     const key = input.key.toLowerCase();
@@ -460,6 +471,8 @@ function fromToolbar(event) {
 }
 function registerIPC() {
   ipcMain.handle("browser:state", event => fromToolbar(event) ? browserApp.state() : null);
+  ipcMain.handle("browser:smoke-keyboard-shortcut", (event, target, shortcut) =>
+    fromToolbar(event) && browserApp.sendSmokeKeyboardShortcut(target, shortcut));
   ipcMain.handle("browser:open-legal", event => fromToolbar(event) && browserApp.openLegal());
   ipcMain.handle("browser:navigate", (event, value) => fromToolbar(event) && browserApp.navigate(value));
   ipcMain.handle("browser:new-tab", async (event, value) => {

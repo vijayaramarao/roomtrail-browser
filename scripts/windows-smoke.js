@@ -106,14 +106,6 @@ async function pageTargets(debugPort) {
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
   return (await response.json()).filter(item => item.type === "page");
 }
-async function dispatchControlShortcut(target, key, code, shift = false) {
-  const modifiers = shift ? 10 : 2;
-  const windowsVirtualKeyCode = code === "Equal" ? 187 : code === "Minus" ? 189 : 48;
-  const params = { key, code, modifiers, windowsVirtualKeyCode };
-  await target.command("Input.dispatchKeyEvent", { type: "rawKeyDown", ...params });
-  await target.command("Input.dispatchKeyEvent", { type: "keyUp", ...params });
-}
-
 async function assertToolbarSemantics(cdp) {
   const snapshot = await cdp.evaluate(`(async () => {
     const state = await window.browserAPI.state();
@@ -164,6 +156,7 @@ const diagnostics = [];
   app = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
+    "--roomtrail-smoke-input",
     "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
@@ -290,30 +283,28 @@ const diagnostics = [];
 
   const zoomTabId = state.tabs.find(item => item.active).id;
   const zoomUrl = state.activeUrl;
-  await cdp.command("Page.bringToFront");
   await cdp.evaluate("document.getElementById('address').focus()");
-  await dispatchControlShortcut(cdp, "+", "Equal", true);
+  assert.equal(await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomIn')"), true, "packaged smoke input should be enabled");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus zoom from toolbar focus", app);
   assert.equal(await cdp.evaluate("document.activeElement.id"), "address", "page zoom should preserve toolbar focus");
-  await dispatchControlShortcut(cdp, "0", "Digit0");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomReset')");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 reset from toolbar focus", app);
 
-  await pageCdp.command("Page.bringToFront");
   await pageCdp.evaluate("document.getElementById('zoom-focus').focus()");
-  await dispatchControlShortcut(pageCdp, "+", "Equal", true);
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus page zoom", app);
   assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "page zoom should preserve page focus");
-  await dispatchControlShortcut(pageCdp, "-", "Minus");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+Minus page zoom", app);
-  for (let i = 0; i < 20; i++) await dispatchControlShortcut(pageCdp, "+", "Equal", true);
+  for (let i = 0; i < 20; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
   assert.equal((await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent, 300, "page zoom should stop at 300%");
-  for (let i = 0; i < 30; i++) await dispatchControlShortcut(pageCdp, "-", "Minus");
+  for (let i = 0; i < 30; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.pageZoomPercent, 50, "page zoom should stop at 50%");
   assert.equal(state.tabs.find(item => item.active).id, zoomTabId, "zoom shortcuts should preserve the active tab");
   assert.equal(state.activeUrl, zoomUrl, "zoom shortcuts should preserve the active page");
   assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "bounded page zoom should preserve page focus");
-  await dispatchControlShortcut(pageCdp, "0", "Digit0");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomReset')");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+0 page zoom reset", app);
 
   const sourceTabId = state.tabs.find(item => item.active).id;
