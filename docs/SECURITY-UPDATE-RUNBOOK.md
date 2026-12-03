@@ -1,15 +1,50 @@
 # Security update triage
 
 This is a bounded maintainer procedure for dependency and Electron/Chromium
-updates. It does not define a response deadline, patch SLA, stable support line,
-or review cadence. GitHub dependency alerts and security-update pull requests
-provide advisory intake, while Dependabot proposes npm and grouped GitHub
-Actions updates weekly. Proposals are never auto-merged.
+updates. It defines provisional operational review and response targets, not a
+guaranteed patch SLA, stable support line, or promise to deliver updates.
+GitHub dependency alerts and security-update pull requests provide advisory
+intake, while Dependabot proposes npm and grouped GitHub Actions updates weekly.
+Proposals are never auto-merged.
 
 Source on `main` and unsigned, temporary CI artifacts are unsupported
 development builds. Roomtrail has no background updater, signed installer, or
 supported stable line. Following this runbook reviews a candidate; it does not
 deliver an update to an installed binary.
+
+## Provisional operational targets
+
+These are maintainer planning targets. They do not guarantee that a fix or
+release will be available by a particular date.
+
+- Review security alerts and available Electron updates weekly.
+- For a critical or actively exploited runtime issue, assess within 48 hours
+  and target a tested candidate within 7 calendar days.
+- For a high-severity runtime issue, assess within 7 calendar days and target a
+  tested candidate within 14 calendar days.
+- Review moderate-severity issues and development/build-chain issues monthly.
+
+Each clock starts when the maintainer receives a credible advisory or alert
+that identifies a potentially relevant affected component or version. Duplicate,
+unsupported, or non-credible reports do not restart a clock; materially new
+credible information may require the assessment to be updated. Days are
+calendar days, including weekends and holidays. The 48-hour target is elapsed
+time, not two business days.
+
+**Assess** means record the affected and fixed versions, Roomtrail's resolved
+version and reachability, severity and exploitation evidence, runtime versus
+build-chain classification, immediate mitigations, and the next action or
+reason no action is currently justified. **Tested candidate** means a specific
+reviewed source revision containing the fix or a documented mitigation that has
+passed the applicable local checks and required Windows CI and whose candidate
+artifacts and evidence match that revision. It is not a signed or delivered
+release and does not show that installed users received an update.
+
+If a target is missed, document the remaining exposure, reason, attempted work,
+and next review point in the appropriate tracking issue or private advisory.
+Withhold affected builds while the exposure, required review, or required CI
+evidence remains unresolved. Never mark or describe an issue as fixed merely
+because a target elapsed or a proposal exists.
 
 ## 1. Assess the advisory and affected versions
 
@@ -95,7 +130,8 @@ substitute for this evidence.
 
 ## Maintainer decisions not supplied here
 
-The owner still must define and prove a supported Electron/Chromium update
-cadence, vulnerability-response commitments, stable support policy, reviewed
-release authority, signing, and an update-delivery mechanism. Those decisions
-remain release gates; this runbook does not satisfy them.
+The owner-approved targets above do not establish guaranteed
+vulnerability-response commitments. The owner still must define and prove a
+stable support policy, reviewed release authority, signing, and an update-delivery
+mechanism. Those decisions remain release gates; this runbook does not satisfy
+them.

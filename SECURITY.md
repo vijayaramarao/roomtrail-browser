@@ -10,13 +10,17 @@ If the private form is unavailable, contact the maintainer through the GitHub pr
 
 ## Updates and support
 
-GitHub dependency vulnerability alerts and Dependabot security update pull requests are enabled. Dependabot also checks the npm lockfile and GitHub Actions each week. npm proposals cover both the runtime dependency shipped with the app and development dependencies used to build it; Actions proposals are grouped to keep routine CI-maintenance noise bounded. Maintainers review updates and CI results; dependency and Actions PRs are not auto-merged. The project does not currently promise a response or patch deadline.
+GitHub dependency vulnerability alerts and Dependabot security update pull requests are enabled. Dependabot also checks the npm lockfile and GitHub Actions each week. npm proposals cover both the runtime dependency shipped with the app and development dependencies used to build it; Actions proposals are grouped to keep routine CI-maintenance noise bounded. Maintainers review updates and CI results; dependency and Actions PRs are not auto-merged.
+
+Maintainers use provisional operational targets: review security alerts and Electron updates weekly; assess critical or actively exploited runtime issues within 48 hours and target a tested candidate within 7 calendar days; assess high-severity runtime issues within 7 calendar days and target a tested candidate within 14 calendar days; and review moderate-severity and build-chain issues monthly. A clock starts when a credible advisory or alert identifying a potentially relevant affected component or version is received. Calendar days include weekends and holidays, and 48 hours means elapsed time. These targets guide maintenance; they are not guaranteed response or patch SLAs.
+
+An assessment records applicability, exposure, severity, exploitation evidence, mitigations, and next action. A tested candidate is a specific reviewed fix or mitigation revision that passes applicable local checks, required Windows CI, and matching artifact/evidence review. It is not a signed or delivered release. If a target is missed, maintainers document the remaining exposure and next review point, withhold affected builds while the issue or required evidence remains unresolved, and do not silently claim the issue is fixed.
 
 These controls reduce stale dependency and build-chain risk, but they are not equivalent. A vulnerability in a packaged runtime dependency can affect installed applications. A vulnerability or untrusted change in a development dependency or GitHub Action primarily threatens builds, artifacts, and repository workflows, though a compromised build can still affect distributed applications. Dependabot proposals are prompts for maintainer review, not proof that an update is safe or complete.
 
 Roomtrail does not perform background update checks. There is no signed installer or in-app updater yet, and no stable release line is currently supported. When an official release channel is established, update instructions and supported versions will be listed here. Until then, treat source on `main` and temporary CI artifacts as development builds, not supported security releases.
 
-Maintainers use the bounded [security update triage runbook](docs/SECURITY-UPDATE-RUNBOOK.md) to assess Electron/Chromium, npm, and build-chain proposals. It documents candidate evidence and withholding conditions without creating a patch deadline or completing the open support-cadence and release-process gate.
+Maintainers use the bounded [security update triage runbook](docs/SECURITY-UPDATE-RUNBOOK.md) to assess Electron/Chromium, npm, and build-chain proposals. It defines the terms, candidate evidence, withholding conditions, and provisional targets without creating a guaranteed patch SLA or completing the open stable-support and release-delivery gate.
 
 ## Crash and diagnostic scope
 
