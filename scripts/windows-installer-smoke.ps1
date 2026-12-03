@@ -6,30 +6,23 @@ if (-not $installer) { throw "NSIS installer was not found in release/." }
 $installDir = Join-Path $env:RUNNER_TEMP "roomtrail-installer-smoke"
 if (Test-Path $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
 
-# Electron's default userData path uses the packaged product name. Keep this
-# separate from the custom install directory so the test exercises the NSIS
-# app-data policy rather than merely checking files beside the executable.
-$profileDir = Join-Path $env:APPDATA "Roomtrail"
-$profileSentinel = Join-Path $profileDir "workspaces.json"
-$partitionSentinel = Join-Path $profileDir "Partitions\space_uninstall_retention\Local Storage\leveldb\retention-sentinel.txt"
-$boundaryDir = Join-Path $env:APPDATA "Roomtrail-uninstall-boundary-$PID"
-$boundarySentinel = Join-Path $boundaryDir "must-survive.txt"
-$profileContents = '{"activeWorkspaceId":"uninstall-retention","workspaces":[{"id":"uninstall-retention","name":"Retention test","partition":"persist:space_uninstall_retention"}]}'
-$partitionContents = "representative Chromium partition data"
-$boundaryContents = "outside the Roomtrail profile"
-
-if (Test-Path $profileDir) { throw "Refusing to overwrite an existing Roomtrail profile at $profileDir." }
-if (Test-Path $boundaryDir) { throw "Refusing to overwrite the uninstall boundary guard at $boundaryDir." }
-New-Item -ItemType Directory -Path (Split-Path $partitionSentinel) -Force | Out-Null
-New-Item -ItemType Directory -Path $boundaryDir -Force | Out-Null
-Set-Content -LiteralPath $profileSentinel -Value $profileContents -Encoding utf8NoBOM -NoNewline
-Set-Content -LiteralPath $partitionSentinel -Value $partitionContents -Encoding utf8NoBOM -NoNewline
-Set-Content -LiteralPath $boundarySentinel -Value $boundaryContents -Encoding utf8NoBOM -NoNewline
-
-$normalizedInstallDir = [System.IO.Path]::GetFullPath($installDir).TrimEnd('\') + '\'
-$normalizedProfileDir = [System.IO.Path]::GetFullPath($profileDir).TrimEnd('\') + '\'
-if ($normalizedProfileDir.StartsWith($normalizedInstallDir, [System.StringComparison]::OrdinalIgnoreCase)) {
-  throw "The profile retention check must be outside the installation directory."
+# Electron derives the packaged app's default user-data directory from its
+# package name. Hosted runners are fresh, so refusing existing sentinel paths
+# protects local runs and keeps cleanup scoped to data created by this test.
+$packageName = (Get-Content -LiteralPath (Join-Path $PWD "package.json") -Raw | ConvertFrom-Json).name
+$profileDir = Join-Path $env:APPDATA $packageName
+$profileMarker = Join-Path $profileDir ".roomtrail-installer-smoke"
+$partitionDir = Join-Path $profileDir "Partitions\roomtrail_installer_smoke"
+$partitionMarker = Join-Path $partitionDir "existing-site-data.txt"
+$boundaryDir = Join-Path $env:APPDATA "$packageName-uninstall-boundary-$PID"
+$boundaryMarker = Join-Path $boundaryDir "must-survive.txt"
+$profileToken = [guid]::NewGuid().ToString()
+$boundaryToken = [guid]::NewGuid().ToString()
+if (Test-Path $profileDir) {
+  throw "Refusing to use the existing Roomtrail profile at $profileDir."
+}
+if (Test-Path $boundaryDir) {
+  throw "Refusing to use the existing uninstall boundary guard at $boundaryDir."
 }
 
 $packagePath = Join-Path $PWD "package.json"
@@ -48,6 +41,25 @@ function Invoke-Installer([string]$Path, [string[]]$Arguments) {
 }
 
 try {
+  New-Item -ItemType Directory -Path $partitionDir -Force | Out-Null
+  New-Item -ItemType Directory -Path $boundaryDir -Force | Out-Null
+  Set-Content -LiteralPath $boundaryMarker -Value $boundaryToken -NoNewline -Encoding utf8
+  Set-Content -LiteralPath $profileMarker -Value $profileToken -NoNewline -Encoding utf8
+  Set-Content -LiteralPath $partitionMarker -Value "existing workspace site data" -NoNewline -Encoding utf8
+  $existingProfile = @{
+    activeWorkspaceId = "installer-smoke-existing"
+    workspaces = @(@{
+      id = "installer-smoke-existing"
+      name = "Existing profile"
+      partition = "persist:roomtrail_installer_smoke"
+      unprotectedSites = @()
+      restoreTabs = $true
+      savedTabs = @("https://example.test/existing-profile?retained=true")
+      selectedTab = 0
+    })
+  } | ConvertTo-Json -Depth 5
+  Set-Content -LiteralPath (Join-Path $profileDir "workspaces.json") -Value $existingProfile -NoNewline -Encoding utf8
+
   Invoke-Installer $installerBackup @("/S", "/D=$installDir")
   $app = Join-Path $installDir "Roomtrail.exe"
   $appArchive = Join-Path $installDir "resources\app.asar"
@@ -78,17 +90,27 @@ try {
   Invoke-Installer $uninstaller.FullName @("/S")
   if (Test-Path $app) { throw "Roomtrail.exe remains after uninstall." }
   if (Test-Path $appArchive) { throw "resources/app.asar remains after uninstall." }
-  if ((Get-Content -LiteralPath $profileSentinel -Raw) -cne $profileContents) {
-    throw "Uninstall removed or changed the Roomtrail workspace profile sentinel."
+  if (-not (Test-Path $profileMarker) -or (Get-Content -LiteralPath $profileMarker -Raw) -ne $profileToken) {
+    throw "Uninstall did not retain the pre-existing Roomtrail profile marker."
   }
-  if ((Get-Content -LiteralPath $partitionSentinel -Raw) -cne $partitionContents) {
-    throw "Uninstall removed or changed the Roomtrail partition sentinel."
+  $workspacePath = Join-Path $profileDir "workspaces.json"
+  if (-not (Test-Path $workspacePath)) {
+    throw "Uninstall did not retain the pre-existing workspace configuration."
   }
-  if ((Get-Content -LiteralPath $boundarySentinel -Raw) -cne $boundaryContents) {
-    throw "Uninstall removed or changed data outside the Roomtrail profile."
+  $retainedProfile = Get-Content -LiteralPath $workspacePath -Raw | ConvertFrom-Json
+  if ($retainedProfile.activeWorkspaceId -ne "installer-smoke-existing" -or
+      $retainedProfile.workspaces[0].savedTabs[0] -ne "https://example.test/existing-profile?retained=true") {
+    throw "Uninstall changed the pre-existing workspace configuration."
+  }
+  if (-not (Test-Path $partitionMarker) -or
+      (Get-Content -LiteralPath $partitionMarker -Raw) -ne "existing workspace site data") {
+    throw "Uninstall did not retain the pre-existing workspace data marker."
+  }
+  if (-not (Test-Path $boundaryMarker) -or (Get-Content -LiteralPath $boundaryMarker -Raw) -ne $boundaryToken) {
+    throw "Uninstall changed data outside the Roomtrail profile."
   }
 
-  Write-Output "NSIS install $oldVersion -> upgrade $newVersion -> uninstall passed; install files were removed and profile data was retained."
+  Write-Output "NSIS install $oldVersion -> upgrade $newVersion -> uninstall passed; installed app files were removed and the pre-existing profile and boundary guard were retained."
 }
 finally {
   [System.IO.File]::WriteAllText($packagePath, $originalPackage, $encoding)
@@ -97,7 +119,11 @@ finally {
   New-Item -ItemType Directory -Path "release" -Force | Out-Null
   Copy-Item -LiteralPath $installerBackup -Destination (Join-Path $PWD "release/$oldInstallerName") -Force
   if (Test-Path $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
-  if (Test-Path $profileDir) { Remove-Item -LiteralPath $profileDir -Recurse -Force }
-  if (Test-Path $boundaryDir) { Remove-Item -LiteralPath $boundaryDir -Recurse -Force }
   Remove-Item -LiteralPath $installerBackup -Force
+  if ((Test-Path $profileMarker) -and (Get-Content -LiteralPath $profileMarker -Raw) -eq $profileToken) {
+    Remove-Item -LiteralPath $profileDir -Recurse -Force
+  }
+  if ((Test-Path $boundaryMarker) -and (Get-Content -LiteralPath $boundaryMarker -Raw) -eq $boundaryToken) {
+    Remove-Item -LiteralPath $boundaryDir -Recurse -Force
+  }
 }

@@ -2,6 +2,8 @@
 const byId = id => document.getElementById(id);
 const address = byId("address");
 let latest = null;
+let renderedZoomTabId = null;
+let renderedZoomPercent = null;
 
 function makeButton(className, text, label) {
   const button = document.createElement("button");
@@ -21,7 +23,11 @@ function render(state) {
   const hadTabFocus = tabList.contains(document.activeElement);
   const focusedTabId = hadTabFocus ? document.activeElement.dataset.tabId : null;
   const notice = byId("notice");
-  if (state.activeError) {
+  if (state.activeError === "ERR_RENDERER_CRASHED") {
+    notice.textContent = "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.";
+    notice.dataset.kind = "error";
+    notice.setAttribute("role", "alert");
+  } else if (state.activeError) {
     notice.textContent = `Page failed to load (${state.activeError}). Check the address or connection and retry.`;
     notice.dataset.kind = "error";
     notice.setAttribute("role", "alert");
@@ -82,6 +88,20 @@ function render(state) {
     tabList.append(button);
   }
   const activeTab = state.tabs.find(tab => tab.active);
+  const zoomPercent = state.pageZoomPercent || 100;
+  const zoomText = `Zoom ${zoomPercent}%`;
+  const zoomLevel = byId("zoom-level");
+  if (zoomLevel.textContent !== zoomText) zoomLevel.textContent = zoomText;
+  const zoomTabChanged = renderedZoomTabId !== null && activeTab?.id !== renderedZoomTabId;
+  const zoomChanged = renderedZoomPercent !== null && zoomPercent !== renderedZoomPercent;
+  const zoomStatus = byId("zoom-status");
+  if (zoomTabChanged) {
+    if (zoomStatus.textContent) zoomStatus.textContent = "";
+  } else if (zoomChanged) {
+    zoomStatus.textContent = `Page zoom ${zoomPercent} percent`;
+  }
+  renderedZoomTabId = activeTab?.id || null;
+  renderedZoomPercent = zoomPercent;
   const closeActiveTab = byId("close-active-tab");
   closeActiveTab.disabled = !activeTab;
   closeActiveTab.setAttribute("aria-label", activeTab ? `Close active tab: ${activeTab.title}` : "No active tab to close");
@@ -97,7 +117,7 @@ function render(state) {
   if (document.activeElement !== address) address.value = state.activeUrl || "";
   const restoreTabs = byId("restore-tabs");
   restoreTabs.checked = Boolean(state.workspaces.find(w => w.id === state.activeWorkspaceId)?.restoreTabs);
-  restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials and fragments are removed; query parameters are retained and may be sensitive.";
+  restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials, query parameters, and fragments are removed.";
   byId("back").disabled = !state.tabs.find(t => t.active)?.canGoBack;
   byId("forward").disabled = !state.tabs.find(t => t.active)?.canGoForward;
   document.title = state.activeTitle ? state.activeTitle + " — Roomtrail" : "Roomtrail";

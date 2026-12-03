@@ -34,4 +34,41 @@ function hostnameOf(value) {
   }
 }
 
-module.exports = { normalizedURL, isWebURL, hostnameOf };
+function sanitizeSavedURL(value) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function safeDownloadFilename(value) {
+  const leaf = String(value ?? "").split(/[\\/]/).pop() || "";
+  const filename = leaf
+    .replace(/[<>:"|?*\u0000-\u001f\u007f-\u009f]/g, "_")
+    .replace(/[ .]+$/g, "");
+  if (!filename || filename === "." || filename === "..") return "download";
+  const windowsBasename = filename.split(".", 1)[0].replace(/[ .]+$/g, "");
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(windowsBasename)) return "download";
+  return filename;
+}
+
+const FILTER_RESOURCE_TYPES = new Set([
+  "mainFrame", "subFrame", "stylesheet", "script", "image", "font", "object",
+  "xhr", "ping", "cspReport", "media", "webSocket", "other"
+]);
+
+function formatFilterDebug(details = {}, contentsId, paused = false) {
+  const requestType = FILTER_RESOURCE_TYPES.has(details?.resourceType) ? details.resourceType : "other";
+  const safeContentsId = Number.isSafeInteger(contentsId) && contentsId >= 0 ? contentsId : "none";
+  return `[roomtrail-filter-check] request=${requestType} host=${hostnameOf(details?.url)} source=${hostnameOf(details?.referrer)} contents=${safeContentsId} paused=${paused === true}`;
+}
+
+module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, safeDownloadFilename, formatFilterDebug };
