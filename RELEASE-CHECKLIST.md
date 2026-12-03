@@ -28,7 +28,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
 - [ ] Sign the Windows package for distribution.
 - [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
-- [ ] Verify uninstall data-retention/deletion behavior with an existing profile.
+- [x] Windows CI uses the built NSIS uninstaller to verify installed app files are removed while representative workspace and Chromium-partition profile sentinels are retained; a sibling sentinel guards the deletion boundary.
 - [ ] Review data flows, accessibility, crash/log behavior, and site breakage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 
