@@ -16,6 +16,16 @@ const crashMarkers = Object.freeze([
   "ROOMTRAIL_CRASH_SMOKE_STORAGE_SECRET_b1946c",
   "ROOMTRAIL_CRASH_SMOKE_COOKIE_SECRET_51a82e"
 ]);
+const opfsMarkers = Object.freeze({
+  active: {
+    filename: "roomtrail-opfs-active-7d3f0a.txt",
+    contents: "roomtrail OPFS active workspace marker\n"
+  },
+  separate: {
+    filename: "roomtrail-opfs-separate-b1946c.txt",
+    contents: "roomtrail OPFS separate workspace marker\n"
+  }
+});
 const crashFixtureScript = `<script>
   window.roomtrailCrashSmokeSecret = ${JSON.stringify(crashMarkers[0])};
   localStorage.setItem("roomtrailCrashSmokeSecret", ${JSON.stringify(crashMarkers[1])});
@@ -253,6 +263,70 @@ const clearStorageSnapshotExpression = `(async () => {
     cacheStorage: await cache.match("/clear-cache-storage-entry").then(response => response?.text() || null)
   };
 })()`;
+
+const opfsSeedExpression = workspace => `(async () => {
+  const marker = ${JSON.stringify(opfsMarkers)}[${JSON.stringify(workspace)}];
+  if (typeof navigator.storage?.getDirectory !== "function") {
+    return { supported: false, reason: "navigator.storage.getDirectory is unavailable" };
+  }
+  const root = await navigator.storage.getDirectory();
+  const handle = await root.getFileHandle(marker.filename, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(marker.contents);
+  await writable.close();
+  const file = await handle.getFile();
+  const entries = [];
+  for await (const name of root.keys()) entries.push(name);
+  return {
+    supported: true,
+    filename: marker.filename,
+    exists: true,
+    contents: await file.text(),
+    entries: entries.sort()
+  };
+})()`;
+
+const opfsSnapshotExpression = workspace => `(async () => {
+  const marker = ${JSON.stringify(opfsMarkers)}[${JSON.stringify(workspace)}];
+  if (typeof navigator.storage?.getDirectory !== "function") {
+    return { supported: false, reason: "navigator.storage.getDirectory is unavailable" };
+  }
+  const root = await navigator.storage.getDirectory();
+  const entries = [];
+  for await (const name of root.keys()) entries.push(name);
+  try {
+    const handle = await root.getFileHandle(marker.filename);
+    const file = await handle.getFile();
+    return {
+      supported: true,
+      filename: marker.filename,
+      exists: true,
+      contents: await file.text(),
+      entries: entries.sort()
+    };
+  } catch (error) {
+    if (error?.name !== "NotFoundError") throw error;
+    return {
+      supported: true,
+      filename: marker.filename,
+      exists: false,
+      contents: null,
+      entries: entries.sort()
+    };
+  }
+})()`;
+
+async function waitForOpfsState(client, workspace, expectedExists, description, child) {
+  let latest = null;
+  try {
+    return await waitFor(async () => {
+      latest = await boundedEvaluation(client, opfsSnapshotExpression(workspace));
+      return latest?.supported && latest.exists === expectedExists ? latest : null;
+    }, description, child);
+  } catch (error) {
+    throw new Error(`${error.message}; latest OPFS state: ${JSON.stringify(latest)}`);
+  }
+}
 
 function containsCrashMarker(value) {
   const buffer = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
@@ -860,6 +934,14 @@ async function stopApp(child) {
     indexedDB: "active",
     cacheStorage: "active"
   }, "the active workspace should contain every seeded store before Clear space");
+  const activeOpfsSeed = await boundedEvaluation(clearCdp, opfsSeedExpression("active"));
+  if (activeOpfsSeed.supported) {
+    assert.equal(activeOpfsSeed.filename, opfsMarkers.active.filename, "the selected workspace should use its unique OPFS marker name");
+    assert.equal(activeOpfsSeed.contents, opfsMarkers.active.contents, "the selected workspace OPFS marker should have deterministic contents");
+    assert.ok(activeOpfsSeed.entries.includes(opfsMarkers.active.filename), "the selected workspace OPFS root should list its marker");
+  } else {
+    throw new Error(`OPFS lifecycle unsupported in packaged Electron: ${activeOpfsSeed.reason}`);
+  }
   assert.equal((await metrics()).clearHttpCache.active, 1, "the active workspace's second fetch should use Chromium's HTTP cache");
   const activeServiceWorkers = await seedServiceWorker(clearCdp, "selected workspace");
   assert.match(activeServiceWorkers[0].scope, /^http:\/\/localhost:/, "the selected workspace worker should use the localhost fixture origin");
@@ -891,6 +973,13 @@ async function stopApp(child) {
     indexedDB: "separate",
     cacheStorage: "separate"
   }, "the separate workspace should contain independently seeded stores");
+  const separateOpfsSeed = await boundedEvaluation(separateCdp, opfsSeedExpression("separate"));
+  assert.equal(separateOpfsSeed.supported, activeOpfsSeed.supported, "OPFS support should agree across workspace partitions");
+  if (separateOpfsSeed.supported) {
+    assert.equal(separateOpfsSeed.filename, opfsMarkers.separate.filename, "the separate workspace should use its unique OPFS marker name");
+    assert.equal(separateOpfsSeed.contents, opfsMarkers.separate.contents, "the separate workspace OPFS marker should have deterministic contents");
+    assert.ok(separateOpfsSeed.entries.includes(opfsMarkers.separate.filename), "the separate workspace OPFS root should list its marker");
+  }
   assert.equal((await metrics()).clearHttpCache.separate, 1, "the separate workspace's second fetch should use its HTTP cache");
   const separateServiceWorkers = await seedServiceWorker(separateCdp, "separate workspace");
   assert.equal(separateServiceWorkers[0].scope, activeServiceWorkers[0].scope, "both partitions should register the same fixture scope");
@@ -902,6 +991,12 @@ async function stopApp(child) {
     indexedDB: "active",
     cacheStorage: "active"
   }, "workspace switching must not remove the selected workspace's seeded stores before Clear space");
+  if (activeOpfsSeed.supported) {
+    const selectedOpfsBeforeClear = await waitForOpfsState(clearCdp, "active", true, "selected workspace OPFS marker before Clear space", app);
+    assert.equal(selectedOpfsBeforeClear.contents, opfsMarkers.active.contents, "workspace switching must preserve selected workspace OPFS contents before Clear space");
+    const separateOpfsBeforeClear = await waitForOpfsState(separateCdp, "separate", true, "separate workspace OPFS marker before Clear space", app);
+    assert.equal(separateOpfsBeforeClear.contents, opfsMarkers.separate.contents, "both workspace OPFS markers must exist before Clear space");
+  }
   const selectedWorkersBeforeClear = await waitFor(async () => {
     const registrations = await retryServiceWorkerRegistrations(clearCdp);
     return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
@@ -933,6 +1028,10 @@ async function stopApp(child) {
     indexedDB: null,
     cacheStorage: null
   }, "Clear space should remove cookies, local storage, IndexedDB, and Cache Storage from the active workspace");
+  if (activeOpfsSeed.supported) {
+    const clearedOpfs = await waitForOpfsState(clearCdp, "active", false, "selected workspace OPFS marker removal after Clear space", app);
+    assert.ok(!clearedOpfs.entries.includes(opfsMarkers.active.filename), "Clear space should remove the selected workspace OPFS directory entry");
+  }
   await waitFor(async () => {
     const registrations = await retryServiceWorkerRegistrations(clearCdp);
     return registrations && registrations.length === 0;
@@ -947,6 +1046,12 @@ async function stopApp(child) {
     indexedDB: "separate",
     cacheStorage: "separate"
   }, "Clear space should not affect a separate workspace's cookies or site storage");
+  if (separateOpfsSeed.supported) {
+    const survivingOpfs = await waitForOpfsState(separateCdp, "separate", true, "separate workspace OPFS marker after Clear space", app);
+    assert.equal(survivingOpfs.contents, opfsMarkers.separate.contents, "Clear space must preserve OPFS contents in other partitions");
+    assert.ok(survivingOpfs.entries.includes(opfsMarkers.separate.filename), "Clear space must preserve OPFS entries in other partitions");
+    process.stdout.write(`OPFS Clear space isolation confirmed: removed ${opfsMarkers.active.filename} from the selected partition and preserved ${opfsMarkers.separate.filename} in the separate partition.\n`);
+  }
   const survivingServiceWorkers = await waitFor(async () => {
     const registrations = await retryServiceWorkerRegistrations(separateCdp);
     return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
@@ -1046,7 +1151,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, and HTTP cache while preserving workspace configuration and a separately seeded workspace; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
