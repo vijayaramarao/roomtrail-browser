@@ -33,6 +33,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Windows local-fixture smoke verifies a representative HTTP `_blank` popup becomes one Roomtrail tab without an extra native-window target, and representative `file:`/`mailto:` popup attempts create no tab, target, or fixture request.
 - [x] Verify NSIS uninstall retains representative pre-existing workspace configuration and profile data by default on an isolated Windows runner; document that manual profile removal is required to delete it.
 - [x] Verify the opt-in filter-debug formatter omits URL credentials, ports, paths, queries, and fragments; document current crash-upload and CI diagnostic behavior.
+- [x] Unit-check page-suggested download filenames before they become native save-dialog defaults: strip path/traversal components, controls/newlines, Windows-invalid punctuation and trailing dots/spaces; fall back for empty/dot names and reserved Windows device basenames including extensions. This does not verify full download handling, file contents, or malware safety.
 - [ ] Review data flows, accessibility, crash/log behavior, broad popup/scheme handling, and site breakage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 

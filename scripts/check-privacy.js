@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, hostnameOf, formatFilterDebug } = require("../src/navigation");
+const { normalizedURL, hostnameOf, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -22,6 +22,21 @@ assert.equal(normalizedURL("example.com"), "https://example.com/");
 assert.equal(normalizedURL("https://example.com/path"), "https://example.com/path");
 assert.equal(normalizedURL("privacy browser"), "https://duckduckgo.com/?q=privacy%20browser");
 assert.equal(hostnameOf("https://Sub.Example.com./path"), "sub.example.com");
+
+for (const [suggestion, expected] of [
+  ["report.pdf", "report.pdf"], ["archive.tar.gz", "archive.tar.gz"], [".env", ".env"],
+  ["../invoice.pdf", "invoice.pdf"], ["folder\\photo.jpg", "photo.jpg"],
+  ["line\nbreak.txt", "line_break.txt"], ["control\u0000name.txt", "control_name.txt"],
+  ["bad<name>:file?.txt", "bad_name__file_.txt"], ["trailing.txt. ", "trailing.txt"],
+  ["", "download"], [".", "download"], ["..", "download"], ["path/..", "download"],
+  ["COM10.log", "COM10.log"], ["console.txt", "console.txt"]
+]) {
+  assert.equal(safeDownloadFilename(suggestion), expected, `safe download filename for ${JSON.stringify(suggestion)}`);
+}
+for (const device of ["CON", "PRN", "AUX", "NUL", ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`)]) {
+  assert.equal(safeDownloadFilename(device.toLowerCase()), "download", `${device} device basename`);
+  assert.equal(safeDownloadFilename(`${device}.report.txt`), "download", `${device} device basename with extension`);
+}
 
 const filterDebug = formatFilterDebug({
   resourceType: "xhr",
@@ -46,4 +61,4 @@ function request(url, type, sourceUrl = "https://publisher.example/article") {
 assert.equal(blocker.match(request("https://google-analytics.com/g/collect", "script")).match, true);
 assert.equal(blocker.match(request("https://ad.doubleclick.net/pagead/id", "image")).match, true);
 assert.equal(blocker.match(request("https://publisher.example/content.js", "script")).match, false);
-process.stdout.write("Privacy checks passed: local paths/schemes rejected; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
+process.stdout.write("Privacy checks passed: local paths/schemes rejected; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");

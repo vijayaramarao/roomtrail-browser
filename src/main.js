@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, hostnameOf, formatFilterDebug } = require("./navigation");
+const { normalizedURL, isWebURL, hostnameOf, safeDownloadFilename, formatFilterDebug } = require("./navigation");
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
@@ -311,7 +311,7 @@ class BrowserApp {
     if (!this.downloadSessions.has(ses)) {
       this.downloadSessions.add(ses);
       ses.on("will-download", (_event, item) => {
-        const filename = path.basename(item.getFilename().replaceAll("\\", "/")) || "download";
+        const filename = safeDownloadFilename(item.getFilename());
         item.setSaveDialogOptions({
           title: "Save download",
           buttonLabel: "Save",
