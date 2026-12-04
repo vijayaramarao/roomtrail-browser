@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { MAX_UNPROTECTED_SITES, MAX_WORKSPACES, normalizeUnprotectedSites, normalizeWorkspaceRecords } = require("../src/workspace-records");
+const { MAX_UNPROTECTED_SITES, MAX_WORKSPACES, normalizeUnprotectedSites, normalizeWorkspaceRecords, toggleUnprotectedSite } = require("../src/workspace-records");
 
 function workspace(index, overrides = {}) {
   return { id: `workspace-${index}`, name: `Workspace ${index}`, partition: `persist:space_${String(index).padStart(32, "0")}`, ...overrides };
@@ -71,4 +71,21 @@ test("caps persisted filter exceptions per workspace", () => {
   assert.equal(result.length, MAX_UNPROTECTED_SITES);
   assert.equal(result[0], "site-0.example");
   assert.equal(result.at(-1), `site-${MAX_UNPROTECTED_SITES - 1}.example`);
+});
+
+test("refuses to add a live filter exception after the per-workspace cap", () => {
+  const full = Array.from({ length: MAX_UNPROTECTED_SITES }, (_, index) => `site-${index}.example`);
+  assert.equal(toggleUnprotectedSite(full, "overflow.example"), null);
+});
+
+test("always permits removing a live filter exception at the cap", () => {
+  const full = Array.from({ length: MAX_UNPROTECTED_SITES }, (_, index) => `site-${index}.example`);
+  const result = toggleUnprotectedSite(full, "SITE-0.EXAMPLE.");
+  assert.equal(result.length, MAX_UNPROTECTED_SITES - 1);
+  assert.equal(result.includes("site-0.example"), false);
+});
+
+test("normalizes a valid live exception and rejects an invalid one", () => {
+  assert.deepEqual(toggleUnprotectedSite([], " Example.COM. "), ["example.com"]);
+  assert.equal(toggleUnprotectedSite([], "example.com/path"), null);
 });

@@ -9,7 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
-const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, writeWorkspaceSettings } = require("./workspace-records");
+const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, toggleUnprotectedSite, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 const { installSingleInstanceGuard } = require("./single-instance");
@@ -302,10 +302,9 @@ class BrowserApp {
     const workspace = this.activeWorkspace();
     const site = hostnameOf(tab?.view.webContents.getURL());
     if (!tab || !workspace || !site || !blocker) return false;
-    const paused = workspace.unprotectedSites.includes(site);
-    workspace.unprotectedSites = paused
-      ? workspace.unprotectedSites.filter(host => host !== site)
-      : [...workspace.unprotectedSites, site];
+    const updatedSites = toggleUnprotectedSite(workspace.unprotectedSites, site);
+    if (!updatedSites) return false;
+    workspace.unprotectedSites = updatedSites;
     saveWorkspaces(this.workspaces, this.activeWorkspaceId);
     this.sendState();
     tab.view.webContents.reload();
