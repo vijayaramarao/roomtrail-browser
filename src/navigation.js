@@ -2,6 +2,8 @@
 const HOME_URL = "about:blank";
 const SEARCH_URL = "https://duckduckgo.com/?q=";
 const MAX_SAVED_URL_BYTES = 1536;
+const MAX_DOWNLOAD_FILENAME_BYTES = 180;
+const MAX_DOWNLOAD_EXTENSION_BYTES = 32;
 const UTF8_ENCODER = new TextEncoder();
 
 function normalizedURL(value) {
@@ -60,11 +62,36 @@ function isWorkspacePartition(value) {
   return typeof value === "string" && /^persist:[a-z0-9._-]{1,128}$/i.test(value);
 }
 
+function truncateUtf8(value, maximumBytes) {
+  let result = "";
+  let bytes = 0;
+  for (const character of value) {
+    const characterBytes = UTF8_ENCODER.encode(character).byteLength;
+    if (bytes + characterBytes > maximumBytes) break;
+    result += character;
+    bytes += characterBytes;
+  }
+  return result;
+}
+
 function safeDownloadFilename(value) {
   const leaf = String(value ?? "").split(/[\\/]/).pop() || "";
-  const filename = leaf
+  let filename = leaf
     .replace(/[<>:"|?*\u0000-\u001f\u007f-\u009f]/g, "_")
     .replace(/[ .]+$/g, "");
+  if (!filename || filename === "." || filename === "..") return "download";
+  if (UTF8_ENCODER.encode(filename).byteLength > MAX_DOWNLOAD_FILENAME_BYTES) {
+    const dot = filename.lastIndexOf(".");
+    const extension = dot > 0 ? filename.slice(dot) : "";
+    const extensionBytes = UTF8_ENCODER.encode(extension).byteLength;
+    if (extensionBytes > 1 && extensionBytes <= MAX_DOWNLOAD_EXTENSION_BYTES) {
+      const stem = truncateUtf8(filename.slice(0, dot), MAX_DOWNLOAD_FILENAME_BYTES - extensionBytes)
+        .replace(/[ .]+$/g, "");
+      filename = stem ? stem + extension : truncateUtf8(filename, MAX_DOWNLOAD_FILENAME_BYTES);
+    } else {
+      filename = truncateUtf8(filename, MAX_DOWNLOAD_FILENAME_BYTES).replace(/[ .]+$/g, "");
+    }
+  }
   if (!filename || filename === "." || filename === "..") return "download";
   const windowsBasename = filename.split(".", 1)[0].replace(/[ .]+$/g, "");
   if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(windowsBasename)) return "download";
@@ -89,4 +116,4 @@ function sanitizeNavigationWarning(value) {
   return `Page failed to load (${error}).`;
 }
 
-module.exports = { MAX_SAVED_URL_BYTES, normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
+module.exports = { MAX_DOWNLOAD_FILENAME_BYTES, MAX_SAVED_URL_BYTES, normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
