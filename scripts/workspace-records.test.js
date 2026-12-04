@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { MAX_UNPROTECTED_SITES, MAX_WORKSPACES, normalizeUnprotectedSites, normalizeWorkspaceRecords, toggleUnprotectedSite } = require("../src/workspace-records");
+const { MAX_UNPROTECTED_SITES, MAX_WORKSPACES, normalizeUnprotectedSites, normalizeWorkspaceRecords, sanitizeWorkspaceName, toggleUnprotectedSite } = require("../src/workspace-records");
 
 function workspace(index, overrides = {}) {
   return { id: `workspace-${index}`, name: `Workspace ${index}`, partition: `persist:space_${String(index).padStart(32, "0")}`, ...overrides };
@@ -53,6 +53,18 @@ test("removes unknown persisted workspace fields while retaining supported state
     selectedTab: 0
   });
   assert.deepEqual(input[0].unexpected, { secret: "must-not-persist" });
+});
+
+test("normalizes workspace-name controls and whitespace", () => {
+  assert.equal(sanitizeWorkspaceName("  Private\n\tWorkspace\u007f\u202e  "), "Private Workspace");
+  assert.equal(sanitizeWorkspaceName("\u0000\n\t"), "");
+});
+
+test("bounds workspace names by Unicode code point without splitting characters", () => {
+  const name = sanitizeWorkspaceName("🫏".repeat(40));
+  assert.equal(Array.from(name).length, 32);
+  assert.equal(name, "🫏".repeat(32));
+  assert.equal(name.includes("�"), false);
 });
 
 test("normalizes persisted names to the same bounds as newly created workspaces", () => {

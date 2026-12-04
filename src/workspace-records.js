@@ -111,9 +111,33 @@ function isWorkspaceRecord(value) {
     && typeof value.partition === "string";
 }
 
+function sanitizeWorkspaceName(value) {
+  if (typeof value !== "string") return "";
+  const characters = [];
+  let pendingSpace = false;
+  for (const character of value) {
+    const code = character.codePointAt(0);
+    const formatControl = (code >= 0x200b && code <= 0x200f)
+      || (code >= 0x202a && code <= 0x202e)
+      || (code >= 0x2060 && code <= 0x206f)
+      || code === 0xfeff;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || formatControl || /\s/u.test(character)) {
+      if (characters.length) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace && characters.length) {
+      if (characters.length >= MAX_WORKSPACE_NAME_LENGTH - 1) break;
+      characters.push(" ");
+    }
+    pendingSpace = false;
+    if (characters.length >= MAX_WORKSPACE_NAME_LENGTH) break;
+    characters.push(character);
+  }
+  return characters.join("");
+}
+
 function normalizedWorkspaceName(value, index) {
-  const name = value.trim().slice(0, MAX_WORKSPACE_NAME_LENGTH);
-  return name || `Workspace ${index + 1}`;
+  return sanitizeWorkspaceName(value) || `Workspace ${index + 1}`;
 }
 
 function normalizedHostname(value) {
@@ -191,6 +215,7 @@ module.exports = {
   normalizeUnprotectedSites,
   normalizeWorkspaceRecords,
   readWorkspaceSettings,
+  sanitizeWorkspaceName,
   temporaryWorkspaceSettingsFile,
   toggleUnprotectedSite,
   writeWorkspaceSettings

@@ -10,7 +10,7 @@ const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSa
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
 const { sanitizePageTitle } = require("./page-metadata");
-const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, toggleUnprotectedSite, writeWorkspaceSettings } = require("./workspace-records");
+const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, sanitizeWorkspaceName, toggleUnprotectedSite, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 const { installSingleInstanceGuard } = require("./single-instance");
@@ -527,7 +527,7 @@ class BrowserApp {
     return true;
   }
   async addWorkspace(name) {
-    const clean = String(name || "").trim().slice(0, 32);
+    const clean = sanitizeWorkspaceName(name);
     if (!clean || this.workspaces.length >= MAX_WORKSPACES) return;
     const workspace = { id: newId(), name: clean, partition: newWorkspacePartition(), unprotectedSites: [], restoreTabs: false, savedTabs: [], selectedTab: 0 };
     this.workspaces.push(workspace);
