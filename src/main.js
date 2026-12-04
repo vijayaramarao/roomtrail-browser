@@ -283,6 +283,10 @@ class BrowserApp {
     });
     return true;
   }
+  exitMainForSmoke() {
+    setImmediate(() => process.exit(86));
+    return true;
+  }
   reloadActiveTab() {
     const tab = this.activeTab();
     if (!tab || tab.view.webContents.isDestroyed()) return false;
@@ -678,6 +682,10 @@ function registerIPC() {
       fromToolbar(event) && browserApp.crashActivePageForSmoke());
     ipcMain.handle("browser:smoke-crash-toolbar", event =>
       fromToolbar(event) && browserApp.crashToolbarForSmoke());
+  }
+  if (app.commandLine.hasSwitch("roomtrail-smoke-main-exit")) {
+    ipcMain.handle("browser:smoke-exit-main", event =>
+      fromToolbar(event) && browserApp.exitMainForSmoke());
   }
   ipcMain.handle("browser:open-legal", event => fromToolbar(event) && browserApp.openLegal());
   ipcMain.handle("browser:navigate", (event, value) => fromToolbar(event) && browserApp.navigate(value));
