@@ -5,6 +5,8 @@ const MAX_WORKSPACES = 8;
 const MAX_WORKSPACE_NAME_LENGTH = 32;
 const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
 const MAX_UNPROTECTED_SITES = 100;
+const WORKSPACE_RECORD_KEYS = ["id", "name", "partition", "unprotectedSites", "restoreTabs", "savedTabs", "selectedTab"];
+const WORKSPACE_RECORD_KEY_SET = new Set(WORKSPACE_RECORD_KEYS);
 
 function temporaryWorkspaceSettingsFile(file) {
   return `${file}.tmp`;
@@ -167,9 +169,15 @@ function normalizeWorkspaceRecords(value, activeWorkspaceId) {
   let changed = selected.length !== value.length || selected.some((record, index) => record !== value[index]);
   const workspaces = selected.map((record, index) => {
     const name = normalizedWorkspaceName(record.name, index);
-    if (name === record.name) return record;
+    const keys = Object.keys(record);
+    if (name === record.name && keys.every(key => WORKSPACE_RECORD_KEY_SET.has(key))) return record;
     changed = true;
-    return { ...record, name };
+    const normalized = {};
+    for (const key of WORKSPACE_RECORD_KEYS) {
+      if (Object.hasOwn(record, key)) normalized[key] = record[key];
+    }
+    normalized.name = name;
+    return normalized;
   });
   return { workspaces, changed };
 }

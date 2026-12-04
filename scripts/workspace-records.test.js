@@ -32,6 +32,29 @@ test("retains the active workspace when trimming an oversized collection", () =>
   assert.deepEqual(result.workspaces.slice(0, -1), input.slice(0, MAX_WORKSPACES - 1));
 });
 
+test("removes unknown persisted workspace fields while retaining supported state", () => {
+  const input = [workspace(1, {
+    unprotectedSites: ["paused.example"],
+    restoreTabs: true,
+    savedTabs: ["https://saved.example/"],
+    selectedTab: 0,
+    lastActiveTabId: "runtime-only",
+    unexpected: { secret: "must-not-persist" }
+  })];
+  const result = normalizeWorkspaceRecords(input, input[0].id);
+  assert.equal(result.changed, true);
+  assert.deepEqual(result.workspaces[0], {
+    id: input[0].id,
+    name: input[0].name,
+    partition: input[0].partition,
+    unprotectedSites: ["paused.example"],
+    restoreTabs: true,
+    savedTabs: ["https://saved.example/"],
+    selectedTab: 0
+  });
+  assert.deepEqual(input[0].unexpected, { secret: "must-not-persist" });
+});
+
 test("normalizes persisted names to the same bounds as newly created workspaces", () => {
   const input = [workspace(1, { name: "   " }), workspace(2, { name: `  ${"x".repeat(40)}  ` })];
   const result = normalizeWorkspaceRecords(input, input[0].id);
