@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug } = require("../src/navigation");
+const { normalizedURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -67,6 +67,10 @@ assert.equal(
   formatFilterDebug({ resourceType: "xhr\nleaked=value", url: "not a URL", referrer: "file:///private" }, "42\nleaked=value", false),
   "[roomtrail-filter-check] request=other host= source= contents=none paused=false"
 );
+const failedNavigationWarning = "electron: Failed to load URL: https://user:password@example.test/private?token=ERR_FAKE_SECRET#fragment with error: ERR_CONNECTION_REFUSED";
+assert.equal(sanitizeNavigationWarning(failedNavigationWarning), "Page failed to load (ERR_CONNECTION_REFUSED).");
+assert.equal(sanitizeNavigationWarning("Failed to load URL: sensitive details without a bounded code"), "Page failed to load (ERR_LOAD_FAILED).");
+assert.equal(sanitizeNavigationWarning("unrelated warning with https://example.test/private?token=secret"), null);
 
 const lists = ["src/filters/easylist.txt", "src/filters/easyprivacy.txt"]
   .map(file => fs.readFileSync(file, "utf8"));

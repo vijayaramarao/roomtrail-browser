@@ -18,8 +18,8 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
 - [x] Verify source syntax and representative bundled-filter matches.
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
-- [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
-- [ ] Verify broader real-site compatibility and failure states across intended sites.
+- [x] Packaged Windows CI uses localhost-only fixtures to verify bounded `ERR_CONNECTION_REFUSED` and untrusted-certificate failure states, fixed error UI/codes, same-workspace/tab recovery by normal navigation and Reload, toolbar semantics, and absence of synthetic URL markers from captured app diagnostics. Certificate validation remains enabled.
+- [ ] Verify broader real-site compatibility and failure states across intended sites; localhost coverage does not establish DNS or general site compatibility.
 - [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces, active selection, paths, or filter exceptions; focused saved-URL checks also cover current object-format settings and query-free restart restoration.

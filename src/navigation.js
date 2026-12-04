@@ -75,4 +75,11 @@ function formatFilterDebug(details = {}, contentsId, paused = false) {
   return `[roomtrail-filter-check] request=${requestType} host=${hostnameOf(details?.url)} source=${hostnameOf(details?.referrer)} contents=${safeContentsId} paused=${paused === true}`;
 }
 
-module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug };
+function sanitizeNavigationWarning(value) {
+  const message = value instanceof Error ? value.message : String(value || "");
+  if (!/(?:^|electron:\s*)Failed to load URL:/i.test(message)) return null;
+  const error = message.match(/\bwith error:\s*(ERR_[A-Z0-9_]+)\b/i)?.[1].toUpperCase() || "ERR_LOAD_FAILED";
+  return `Page failed to load (${error}).`;
+}
+
+module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
