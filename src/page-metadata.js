@@ -46,4 +46,10 @@ function sanitizePageURL(value) {
   return value;
 }
 
-module.exports = { MAX_PAGE_TITLE_BYTES, MAX_PAGE_URL_DISPLAY_BYTES, sanitizePageTitle, sanitizePageURL };
+function pageURLState(value) {
+  const fullUrl = typeof value === "string" ? value : "";
+  const url = sanitizePageURL(fullUrl);
+  return { url, truncated: url !== fullUrl };
+}
+
+module.exports = { MAX_PAGE_TITLE_BYTES, MAX_PAGE_URL_DISPLAY_BYTES, pageURLState, sanitizePageTitle, sanitizePageURL };

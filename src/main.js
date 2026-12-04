@@ -9,7 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
-const { sanitizePageTitle, sanitizePageURL } = require("./page-metadata");
+const { pageURLState, sanitizePageTitle, sanitizePageURL } = require("./page-metadata");
 const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, sanitizeWorkspaceName, toggleUnprotectedSite, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
@@ -384,7 +384,7 @@ class BrowserApp {
     const active = this.activeTab();
     const activeTabUrl = this.tabURL(active);
     const activeFullUrl = activeTabUrl === HOME_URL ? "" : activeTabUrl;
-    const activeUrl = sanitizePageURL(activeFullUrl);
+    const activeUrlState = pageURLState(activeFullUrl);
     return {
       workspaces: this.workspaces.map(({ id, name, restoreTabs }) => ({ id, name, restoreTabs: restoreTabs === true })),
       activeWorkspaceId: this.activeWorkspaceId,
@@ -400,8 +400,8 @@ class BrowserApp {
           active: t.id === this.activeTabId
         };
       }),
-      activeUrl,
-      activeUrlTruncated: activeUrl !== activeFullUrl,
+      activeUrl: activeUrlState.url,
+      activeUrlTruncated: activeUrlState.truncated,
       activeTitle: this.tabTitle(active),
       activeHostname: hostnameOf(activeTabUrl),
       protectionEnabled: Boolean(blocker),
