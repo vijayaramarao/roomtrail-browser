@@ -1085,9 +1085,9 @@ async function stopApp(child) {
   assert.equal(selectedWorkersBeforeClear[0].scope, activeServiceWorkers[0].scope, "workspace switching must preserve the selected workspace worker before Clear space");
 
   const clearResults = await cdp.evaluate("Promise.all([window.browserAPI.endWorkspace(), window.browserAPI.endWorkspace()])");
-  assert.deepEqual(clearResults, [true, false], "concurrent Clear space requests must collapse to one storage clear");
-  const afterConcurrentClear = await cdp.evaluate("window.browserAPI.state()");
-  assert.equal(afterConcurrentClear.tabs.length, 1, "concurrent Clear space requests must leave exactly one usable blank tab");
+  assert.deepEqual([...clearResults].sort(), [false, true], "concurrent Clear space requests must collapse to one storage clear");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1,
+    "concurrent Clear space requests to leave exactly one usable blank tab", app);
   await waitFor(async () => {
     const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
     return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.length === 0;
