@@ -115,6 +115,9 @@ function render(state) {
   }
 
   if (document.activeElement !== address) address.value = state.activeUrl || "";
+  address.title = state.activeUrlTruncated
+    ? "This address is shortened for display; the page remains loaded at its full address."
+    : "Address";
   const restoreTabs = byId("restore-tabs");
   restoreTabs.checked = Boolean(state.workspaces.find(w => w.id === state.activeWorkspaceId)?.restoreTabs);
   restoreTabs.title = "Save up to 50 HTTP(S) tab addresses on this device. Credentials, query parameters, and fragments are removed.";
@@ -124,6 +127,10 @@ function render(state) {
 }
 byId("address-form").addEventListener("submit", async event => {
   event.preventDefault();
+  if (latest?.activeUrlTruncated && address.value === latest.activeUrl) {
+    byId("notice").textContent = "This address is shortened for display. Edit or replace it before navigating.";
+    return;
+  }
   const accepted = await window.browserAPI.navigate(address.value);
   byId("notice").textContent = accepted
     ? "Experimental · site permissions are denied by default"

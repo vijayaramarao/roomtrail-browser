@@ -9,7 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
-const { sanitizePageTitle } = require("./page-metadata");
+const { pageURLState, sanitizePageTitle, sanitizePageURL } = require("./page-metadata");
 const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, sanitizeWorkspaceName, toggleUnprotectedSite, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
@@ -382,23 +382,30 @@ class BrowserApp {
   }
   state() {
     const active = this.activeTab();
+    const activeTabUrl = this.tabURL(active);
+    const activeFullUrl = activeTabUrl === HOME_URL ? "" : activeTabUrl;
+    const activeUrlState = pageURLState(activeFullUrl);
     return {
       workspaces: this.workspaces.map(({ id, name, restoreTabs }) => ({ id, name, restoreTabs: restoreTabs === true })),
       activeWorkspaceId: this.activeWorkspaceId,
-      tabs: this.visibleTabs().map(t => ({
-        id: t.id,
-        title: this.tabTitle(t) || "New tab",
-        url: this.tabURL(t) === HOME_URL ? "" : this.tabURL(t),
-        loading: this.tabLoading(t),
-        canGoBack: this.tabCanGo(t, "back"),
-        canGoForward: this.tabCanGo(t, "forward"),
-        active: t.id === this.activeTabId
-      })),
-      activeUrl: active && this.tabURL(active) !== HOME_URL ? this.tabURL(active) : "",
+      tabs: this.visibleTabs().map(t => {
+        const fullUrl = this.tabURL(t);
+        return {
+          id: t.id,
+          title: this.tabTitle(t) || "New tab",
+          url: fullUrl === HOME_URL ? "" : sanitizePageURL(fullUrl),
+          loading: this.tabLoading(t),
+          canGoBack: this.tabCanGo(t, "back"),
+          canGoForward: this.tabCanGo(t, "forward"),
+          active: t.id === this.activeTabId
+        };
+      }),
+      activeUrl: activeUrlState.url,
+      activeUrlTruncated: activeUrlState.truncated,
       activeTitle: this.tabTitle(active),
-      activeHostname: hostnameOf(this.tabURL(active)),
+      activeHostname: hostnameOf(activeTabUrl),
       protectionEnabled: Boolean(blocker),
-      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(this.tabURL(active)))),
+      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(activeTabUrl))),
       activeError: active?.error || "",
       pageZoomPercent: active ? this.tabZoomPercent(active) : 100
     };
