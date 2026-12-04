@@ -2,6 +2,10 @@
 
 Roomtrail is experimental, is not independently security-reviewed, and should not be used for sensitive browsing or data. There are no stable releases with a guaranteed support window yet.
 
+## Navigation boundary
+
+Ordinary page tabs enforce a main-process top-level navigation allowlist for HTTP(S) and the exact local `about:blank` state. Renderer-initiated navigations and server redirects to other schemes that reach Electron’s navigation events are cancelled at the page WebContents; popup requests are separately denied or opened only as HTTP(S) tabs. Blocked schemes are not handed to external applications. A page-assigned `javascript:` URL is same-document script execution rather than a cancellable top-level navigation; this policy does not restrict scripts a visited page can already run. Subframes and subresources retain Chromium’s normal web-platform behavior, and this boundary is not a substitute for site isolation or an independent security review.
+
 ## Reporting a vulnerability
 
 Use the repository's **Security → Report a vulnerability** private reporting form. Private vulnerability reporting is enabled for this repository. Do not publish exploit details or include passwords, browsing history, client names, or other private data.

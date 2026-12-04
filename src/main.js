@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
+const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 
 const emitWarning = process.emitWarning.bind(process);
@@ -439,13 +439,16 @@ class BrowserApp {
       else if (key === "w") { event.preventDefault(); this.closeTab(tab.id); }
       else if (key === "r") { event.preventDefault(); this.reloadActiveTab(); }
     });
-    const blockNonWebNavigation = (event, details) => {
+    const enforcePageNavigationPolicy = (event, details) => {
       const url = typeof details === "string" ? details : details?.url;
-      if (url === HOME_URL) return;
-      if (!isWebURL(url)) event.preventDefault();
+      if (details?.isMainFrame === false || isAllowedPageNavigation(url)) return;
+      event.preventDefault();
+      tab.error = "ERR_UNSUPPORTED_SCHEME";
+      this.sendState();
     };
-    view.webContents.on("will-navigate", blockNonWebNavigation);
-    view.webContents.on("will-redirect", blockNonWebNavigation);
+    view.webContents.on("will-frame-navigate", enforcePageNavigationPolicy);
+    view.webContents.on("will-navigate", enforcePageNavigationPolicy);
+    view.webContents.on("will-redirect", enforcePageNavigationPolicy);
     view.webContents.on("did-start-navigation", (_event, _url, _inPlace, isMainFrame) => {
       if (!isMainFrame) return;
       tab.error = "";

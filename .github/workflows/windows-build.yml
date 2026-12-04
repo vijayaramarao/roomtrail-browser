@@ -36,6 +36,8 @@ jobs:
         env:
           DEBUG: electron-builder
         run: npm run dist:win
+      - name: Check page-initiated navigation scheme policy
+        run: node scripts/windows-navigation-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Check packaged download cancellation, acceptance, and cleanup
         run: node scripts/windows-download-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Check localhost navigation failure and recovery states

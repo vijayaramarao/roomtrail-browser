@@ -11,6 +11,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Local blank new tabs; searches only leave the app after user input.
 - [x] No analytics, telemetry, account, or sync code in the current build.
 - [x] Renderer sandboxing, context isolation, and web security enabled.
+- [x] Main-process page-tab policy contains unsupported top-level schemes and denies external-protocol popup handling.
 - [x] Restrictive CSP, an allowlisted local `roomtrail:` resource protocol, and main-process navigation/popup guards are scoped to the packaged local toolbar; static and packaged localhost-only smoke checks cover toolbar startup/function plus representative blocked inline/eval script, remote script/image/fetch, form navigation, and a non-allowlisted local path. This is bounded defense-in-depth, not arbitrary-site protection or a full XSS review.
 
 ## Before a public beta
@@ -19,6 +20,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Verify source syntax and representative bundled-filter matches.
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
 - [x] Packaged Windows CI uses localhost-only fixtures to verify bounded `ERR_CONNECTION_REFUSED` and untrusted-certificate failure states, fixed error UI/codes, same-workspace/tab recovery by normal navigation and Reload, toolbar semantics, and absence of synthetic URL markers from captured app diagnostics. Certificate validation remains enabled.
+- [x] Packaged Windows smoke covers renderer assignment/link/form/meta-refresh attempts and HTTP redirects to representative unsupported schemes, verifies containment and sanitized errors, and recovers in the same workspace, tab, and WebContents to local HTTP.
 - [ ] Verify broader real-site compatibility and failure states across intended sites; localhost coverage does not establish DNS or general site compatibility.
 - [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.

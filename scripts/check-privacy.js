@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
+const { normalizedURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -22,6 +22,10 @@ assert.equal(normalizedURL("example.com"), "https://example.com/");
 assert.equal(normalizedURL("https://example.com/path"), "https://example.com/path");
 assert.equal(normalizedURL("privacy browser"), "https://duckduckgo.com/?q=privacy%20browser");
 assert.equal(hostnameOf("https://Sub.Example.com./path"), "sub.example.com");
+for (const url of ["https://example.com/", "http://127.0.0.1/", "about:blank"]) assert.equal(isAllowedPageNavigation(url), true);
+for (const url of ["file:///private.txt", "mailto:test@example.invalid", "data:text/plain,test", "javascript:void 0", "roomtrail-test://target", "about:srcdoc", "C:\\\\private.txt", ""]) {
+  assert.equal(isAllowedPageNavigation(url), false, `page navigation must reject: ${url}`);
+}
 
 assert.equal(
   sanitizeSavedURL("https://dummy-user:dummy-password@sub.example.test:8443/kept/path?dummy-token=private#dummy-fragment"),

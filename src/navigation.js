@@ -26,6 +26,10 @@ function isWebURL(value) {
   }
 }
 
+function isAllowedPageNavigation(value) {
+  return value === HOME_URL || isWebURL(value);
+}
+
 function hostnameOf(value) {
   try {
     return isWebURL(value) ? new URL(value).hostname.toLowerCase().replace(/\.$/, "") : "";
@@ -82,4 +86,4 @@ function sanitizeNavigationWarning(value) {
   return `Page failed to load (${error}).`;
 }
 
-module.exports = { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
+module.exports = { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
