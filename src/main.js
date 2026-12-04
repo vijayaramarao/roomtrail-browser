@@ -9,6 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
+const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 
 const emitWarning = process.emitWarning.bind(process);
@@ -106,7 +107,7 @@ function loadWorkspaces() {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
     const valid = Array.isArray(list) ? list.filter(w =>
-      typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string"
+      w && typeof w.name === "string" && typeof w.partition === "string"
     ).map(w => ({
       ...w,
       unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
@@ -115,15 +116,16 @@ function loadWorkspaces() {
       selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
     })) : [];
     if (valid.length) {
-      const repaired = normalizeWorkspacePartitions(valid, newWorkspacePartition);
-      const activeWorkspaceId = !Array.isArray(parsed) && repaired.workspaces.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : repaired.workspaces[0].id;
-      const normalized = { activeWorkspaceId, workspaces: repaired.workspaces };
-      const needsRewrite = Array.isArray(parsed) || repaired.changed || JSON.stringify(parsed) !== JSON.stringify(normalized);
+      const savedActiveWorkspaceId = Array.isArray(parsed) ? "" : parsed.activeWorkspaceId;
+      const identified = normalizeWorkspaceIdentities(valid, savedActiveWorkspaceId, newId);
+      const partitioned = normalizeWorkspacePartitions(identified.workspaces, newWorkspacePartition);
+      const normalized = { activeWorkspaceId: identified.activeWorkspaceId, workspaces: partitioned.workspaces };
+      const needsRewrite = Array.isArray(parsed) || identified.changed || partitioned.changed || JSON.stringify(parsed) !== JSON.stringify(normalized);
       if (needsRewrite) {
         // Rewrite legacy/current settings immediately so sensitive URL components
         // do not remain on disk until a later user action happens to save state.
-        try { saveWorkspaces(repaired.workspaces, activeWorkspaceId); }
-        catch { console.error("[roomtrail] Could not rewrite repaired workspace settings; partition repairs or sanitized URLs may not persist until a later save or restart."); }
+        try { saveWorkspaces(normalized.workspaces, normalized.activeWorkspaceId); }
+        catch { console.error("[roomtrail] Could not rewrite repaired workspace settings; identifier/partition repairs or sanitized URLs may not persist until a later save or restart."); }
       }
       return normalized;
     }
