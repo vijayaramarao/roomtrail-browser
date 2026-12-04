@@ -29,7 +29,7 @@ test("renders a bounded passing migration report", () => {
   const report = renderReport(evidence());
   assert.match(report, /Overall: \*\*PASS\*\*/);
   assert.match(report, /Official prior release installs and launches \| PASS/);
-  assert.doesNotMatch(report, /AppData|https:\/\//);
+  assert.doesNotMatch(report, /[A-Z]:|https:\/\//);
 });
 
 test("reports failures and blockers without free-form fields", () => {
