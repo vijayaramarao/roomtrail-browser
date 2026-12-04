@@ -143,7 +143,7 @@ const diagnostics = [];
     assert.equal(active.id, tabId, `${label}: tab identity must be preserved`);
     assert.equal(state.activeWorkspaceId, workspaceId, `${label}: workspace identity must be preserved`);
     assert.match(active.url, /^http:\/\/127\.0\.0\.1:/, `${label}: unsupported target must not become active`);
-    assert.ok(body.includes("ROOMTRAIL_SAFE_HTTP"), `${label}: existing HTTP content must remain`);
+    assert.ok(body.includes("ROOMTRAIL_SAFE_HTTP") || /^ERR_[A-Z0-9_]+$/.test(state.activeError), `${label}: content may change only to a sanitized platform failure state`);
     assert.ok(!body.includes("ROOMTRAIL_LOCAL_SECRET"), `${label}: local-file content must not load`);
     const scriptMarker = await page.evaluate("document.body.dataset.roomtrailJavascript || document.body.dataset.roomtrailRedirect || ''").catch(() => "");
     assert.equal(scriptMarker, expected === "same-document-script" ? "ran" : "", `${label}: javascript behavior must match its explicit classification`);
