@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const MAX_WORKSPACES = 8;
 const MAX_WORKSPACE_NAME_LENGTH = 32;
 const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
+const MAX_UNPROTECTED_SITES = 100;
 
 function temporaryWorkspaceSettingsFile(file) {
   return `${file}.tmp`;
@@ -110,6 +111,37 @@ function normalizedWorkspaceName(value, index) {
   return name || `Workspace ${index + 1}`;
 }
 
+function normalizedHostname(value) {
+  if (typeof value !== "string") return "";
+  const input = value.trim();
+  if (!input || input.length > 255) return "";
+  try {
+    const parsed = new URL(`http://${input}`);
+    if (parsed.username || parsed.password || parsed.port || parsed.pathname !== "/" || parsed.search || parsed.hash) return "";
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    if (!hostname || hostname.length > 253) return "";
+    if (hostname.startsWith("[") && hostname.endsWith("]")) return hostname;
+    if (hostname.split(".").some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return "";
+    return hostname;
+  } catch {
+    return "";
+  }
+}
+
+function normalizeUnprotectedSites(value) {
+  if (!Array.isArray(value)) return [];
+  const normalized = [];
+  const seen = new Set();
+  for (const candidate of value) {
+    const hostname = normalizedHostname(candidate);
+    if (!hostname || seen.has(hostname)) continue;
+    seen.add(hostname);
+    normalized.push(hostname);
+    if (normalized.length === MAX_UNPROTECTED_SITES) break;
+  }
+  return normalized;
+}
+
 function normalizeWorkspaceRecords(value, activeWorkspaceId) {
   if (!Array.isArray(value)) return { workspaces: [], changed: true };
   const selected = [];
@@ -131,10 +163,12 @@ function normalizeWorkspaceRecords(value, activeWorkspaceId) {
 }
 
 module.exports = {
+  MAX_UNPROTECTED_SITES,
   MAX_WORKSPACES,
   MAX_WORKSPACE_NAME_LENGTH,
   MAX_WORKSPACE_FILE_BYTES,
   loadWorkspaceSettings,
+  normalizeUnprotectedSites,
   normalizeWorkspaceRecords,
   readWorkspaceSettings,
   temporaryWorkspaceSettingsFile,

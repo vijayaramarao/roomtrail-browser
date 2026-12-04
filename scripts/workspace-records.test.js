@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { MAX_WORKSPACES, normalizeWorkspaceRecords } = require("../src/workspace-records");
+const { MAX_UNPROTECTED_SITES, MAX_WORKSPACES, normalizeUnprotectedSites, normalizeWorkspaceRecords } = require("../src/workspace-records");
 
 function workspace(index, overrides = {}) {
   return { id: `workspace-${index}`, name: `Workspace ${index}`, partition: `persist:space_${String(index).padStart(32, "0")}`, ...overrides };
@@ -39,4 +39,36 @@ test("normalizes persisted names to the same bounds as newly created workspaces"
   assert.equal(result.workspaces[0].name, "Workspace 1");
   assert.equal(result.workspaces[1].name, "x".repeat(32));
   assert.equal(input[0].name, "   ");
+});
+
+test("normalizes and deduplicates persisted filter-exception hostnames", () => {
+  assert.deepEqual(normalizeUnprotectedSites([
+    " Example.COM. ",
+    "example.com",
+    "BÜCHER.example",
+    "xn--bcher-kva.example",
+    "[2001:0DB8::1]"
+  ]), ["example.com", "xn--bcher-kva.example", "[2001:db8::1]"]);
+});
+
+test("rejects malformed or ambiguous filter-exception values", () => {
+  assert.deepEqual(normalizeUnprotectedSites([
+    null,
+    "",
+    "user@example.com",
+    "example.com:443",
+    "example.com/path",
+    "example.com?query",
+    "-bad.example",
+    "bad_.example",
+    `${"a".repeat(64)}.example`
+  ]), []);
+});
+
+test("caps persisted filter exceptions per workspace", () => {
+  const input = Array.from({ length: MAX_UNPROTECTED_SITES + 20 }, (_, index) => `site-${index}.example`);
+  const result = normalizeUnprotectedSites(input);
+  assert.equal(result.length, MAX_UNPROTECTED_SITES);
+  assert.equal(result[0], "site-0.example");
+  assert.equal(result.at(-1), `site-${MAX_UNPROTECTED_SITES - 1}.example`);
 });

@@ -9,7 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
-const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeWorkspaceRecords, writeWorkspaceSettings } = require("./workspace-records");
+const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 
@@ -111,7 +111,7 @@ function loadWorkspaces() {
     const records = normalizeWorkspaceRecords(list, savedActiveWorkspaceId);
     const valid = records.workspaces.map(w => ({
       ...w,
-      unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
+      unprotectedSites: normalizeUnprotectedSites(w.unprotectedSites),
       restoreTabs: w.restoreTabs === true,
       savedTabs: w.restoreTabs === true && Array.isArray(w.savedTabs) ? w.savedTabs.map(sanitizeSavedURL).filter(Boolean).slice(0, 50) : [],
       selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
