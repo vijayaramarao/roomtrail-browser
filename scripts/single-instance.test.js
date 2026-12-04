@@ -34,6 +34,19 @@ test("registers the second-instance handler after claiming the lock", () => {
   assert.deepEqual(calls, ["restore", "show", "focus"]);
 });
 
+test("focuses a visible primary window without restoring it", () => {
+  const calls = [];
+  const browserApp = { window: {
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    restore: () => assert.fail("a visible window must not be restored"),
+    show: () => calls.push("show"),
+    focus: () => calls.push("focus")
+  } };
+  assert.equal(focusExistingWindow(browserApp), true);
+  assert.deepEqual(calls, ["show", "focus"]);
+});
+
 test("does not touch a missing or destroyed primary window", () => {
   assert.equal(focusExistingWindow(null), false);
   assert.equal(focusExistingWindow({ window: { isDestroyed: () => true } }), false);
