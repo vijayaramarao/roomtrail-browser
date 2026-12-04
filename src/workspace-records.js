@@ -142,6 +142,15 @@ function normalizeUnprotectedSites(value) {
   return normalized;
 }
 
+function toggleUnprotectedSite(value, candidate) {
+  const sites = normalizeUnprotectedSites(value);
+  const hostname = normalizedHostname(candidate);
+  if (!hostname) return null;
+  if (sites.includes(hostname)) return sites.filter(site => site !== hostname);
+  if (sites.length >= MAX_UNPROTECTED_SITES) return null;
+  return [...sites, hostname];
+}
+
 function normalizeWorkspaceRecords(value, activeWorkspaceId) {
   if (!Array.isArray(value)) return { workspaces: [], changed: true };
   const selected = [];
@@ -172,5 +181,6 @@ module.exports = {
   normalizeWorkspaceRecords,
   readWorkspaceSettings,
   temporaryWorkspaceSettingsFile,
+  toggleUnprotectedSite,
   writeWorkspaceSettings
 };
