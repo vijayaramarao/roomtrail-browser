@@ -38,4 +38,52 @@ function hostnameOf(value) {
   }
 }
 
-module.exports = { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf };
+function sanitizeSavedURL(value) {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+function isWorkspacePartition(value) {
+  return typeof value === "string" && /^persist:[a-z0-9._-]{1,128}$/i.test(value);
+}
+
+function safeDownloadFilename(value) {
+  const leaf = String(value ?? "").split(/[\\/]/).pop() || "";
+  const filename = leaf
+    .replace(/[<>:"|?*\u0000-\u001f\u007f-\u009f]/g, "_")
+    .replace(/[ .]+$/g, "");
+  if (!filename || filename === "." || filename === "..") return "download";
+  const windowsBasename = filename.split(".", 1)[0].replace(/[ .]+$/g, "");
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(windowsBasename)) return "download";
+  return filename;
+}
+
+const FILTER_RESOURCE_TYPES = new Set([
+  "mainFrame", "subFrame", "stylesheet", "script", "image", "font", "object",
+  "xhr", "ping", "cspReport", "media", "webSocket", "other"
+]);
+
+function formatFilterDebug(details = {}, contentsId, paused = false) {
+  const requestType = FILTER_RESOURCE_TYPES.has(details?.resourceType) ? details.resourceType : "other";
+  const safeContentsId = Number.isSafeInteger(contentsId) && contentsId >= 0 ? contentsId : "none";
+  return `[roomtrail-filter-check] request=${requestType} host=${hostnameOf(details?.url)} source=${hostnameOf(details?.referrer)} contents=${safeContentsId} paused=${paused === true}`;
+}
+
+function sanitizeNavigationWarning(value) {
+  const message = value instanceof Error ? value.message : String(value || "");
+  if (!/(?:^|electron:\s*)Failed to load URL:/i.test(message)) return null;
+  const error = message.match(/\bwith error:\s*(ERR_[A-Z0-9_]+)\b/i)?.[1].toUpperCase() || "ERR_LOAD_FAILED";
+  return `Page failed to load (${error}).`;
+}
+
+module.exports = { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };

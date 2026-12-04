@@ -8,14 +8,19 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 30
+    env:
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.builder-cache
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -28,42 +33,37 @@ jobs:
       - name: Check privacy behavior
         run: npm run check:privacy
       - name: Build unsigned installer
+        env:
+          DEBUG: electron-builder
         run: npm run dist:win
-      - name: Install, upgrade, and uninstall NSIS package
+      - name: Check packaged download cancellation, acceptance, and cleanup
+        run: node scripts/windows-download-smoke.js release/win-unpacked/Roomtrail.exe
+      - name: Check localhost navigation failure and recovery states
+        run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
+      - name: Include corresponding source and license notices
+        run: python scripts/windows-source.py
+      - name: Install, upgrade, uninstall, and retain existing profile
         shell: pwsh
         run: ./scripts/windows-installer-smoke.ps1
       - name: Smoke-test packaged browser on a local fixture
         run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
       - name: Check page-initiated navigation scheme policy
         run: node scripts/windows-navigation-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Check real-site navigation and failure state
-        run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Include corresponding source and license notices
-        shell: pwsh
-        env:
-          SOURCE_REPOSITORY: ${{ github.repository }}
-          SOURCE_COMMIT: ${{ github.sha }}
-        run: |
-          $sourceInfo = @"
-          Roomtrail Windows development build
-          Corresponding source revision:
-          https://github.com/$env:SOURCE_REPOSITORY/tree/$env:SOURCE_COMMIT
-          License: GNU GPL-3.0-or-later
-          See the accompanying LICENSE, COPYRIGHT.md, THIRD_PARTY_NOTICES.md, DEPENDENCY_ATTRIBUTIONS.md, and licenses directory.
-          This installer is unsigned and is not a stable release.
-          "@
-          Set-Content -Path release/SOURCE.txt -Value $sourceInfo -Encoding utf8
       - name: Store installer for evaluation
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: Roomtrail-windows-x64-unsigned
-          path: |
-            release/Roomtrail-*-Setup.exe
-            release/SOURCE.txt
-            LICENSE
-            COPYRIGHT.md
-            THIRD_PARTY_NOTICES.md
-            DEPENDENCY_ATTRIBUTIONS.md
-            licenses/
+          path: release/public/*
           if-no-files-found: error
           retention-days: 14
+      - name: Download candidate and verify its public assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > candidate.zip
+          python -m zipfile -e candidate.zip candidate
+      - name: Verify downloaded checksums and source revision
+        run: python scripts/verify-candidate.py candidate

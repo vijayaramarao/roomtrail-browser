@@ -1,18 +1,78 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, session } = require("electron");
+const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, protocol, session } = require("electron");
 const path = require("node:path");
+const os = require("node:os");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf } = require("./navigation");
+const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
+const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
+
+const emitWarning = process.emitWarning.bind(process);
+process.emitWarning = (warning, ...args) => {
+  const sanitized = sanitizeNavigationWarning(warning);
+  return emitWarning(sanitized || warning, ...args);
+};
 
 const TOOLBAR_HEIGHT = 132;
 const HOME_URL = "about:blank";
+const PAGE_ZOOM_FACTORS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const DEFAULT_PAGE_ZOOM_INDEX = PAGE_ZOOM_FACTORS.indexOf(1);
+const RENDERER_CRASH_ERROR = "ERR_RENDERER_CRASHED";
+const TOOLBAR_SCHEME = "roomtrail";
+const TOOLBAR_URL = `${TOOLBAR_SCHEME}://toolbar/index.html`;
+const TOOLBAR_RESOURCES = new Map([
+  ["/index.html", ["index.html", "text/html; charset=utf-8"]],
+  ["/renderer.js", ["renderer.js", "text/javascript; charset=utf-8"]],
+  ["/style.css", ["style.css", "text/css; charset=utf-8"]]
+]);
+protocol.registerSchemesAsPrivileged([{ scheme: TOOLBAR_SCHEME, privileges: { standard: true, secure: true, codeCache: true } }]);
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
 const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
 const ghosteryIPCHandlersRegistered = new Set();
+const WORKSPACE_STORAGE_TYPES = [
+  "cookies", "filesystem", "indexdb", "localstorage", "shadercache", "websql", "serviceworkers", "cachestorage"
+];
+
+function loadDownloadSmokeHook() {
+  const present = app.commandLine.hasSwitch(DOWNLOAD_SMOKE_SWITCH);
+  const hook = resolveDownloadSmokeHook({
+    present,
+    value: present ? app.commandLine.getSwitchValue(DOWNLOAD_SMOKE_SWITCH) : "",
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    tempDir: os.tmpdir(),
+    homeDir: app.getPath("home")
+  });
+  if (["accept", "cancel"].includes(hook.mode) && !validateOwnedDownloadDirectory(hook)) {
+    return { mode: "reject", reason: "unowned-directory" };
+  }
+  return hook;
+}
+
+function registerToolbarProtocol() {
+  protocol.handle(TOOLBAR_SCHEME, request => {
+    const url = new URL(request.url);
+    const allowedRequest = url.hostname === "toolbar" && !url.username && !url.password && !url.port && !url.search && !url.hash && request.method === "GET";
+    const resource = allowedRequest ? TOOLBAR_RESOURCES.get(url.pathname) : null;
+    if (!resource) {
+      return new Response("Not found", {
+        status: 404,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    const [filename, contentType] = resource;
+    return new Response(fs.readFileSync(path.join(__dirname, filename)), {
+      headers: {
+        "Content-Type": contentType,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }
+    });
+  });
+}
 
 function enableBlockingInSession(blocker, ses) {
   if (!blocker || blocker.isBlockingEnabled(ses)) return;
@@ -42,14 +102,30 @@ function loadWorkspaces() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
-    const valid = Array.isArray(list) ? list.filter(w => typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string").map(w => ({
+    const partitions = new Set();
+    const valid = Array.isArray(list) ? list.filter(w => {
+      if (typeof w?.id !== "string" || typeof w?.name !== "string" || !isWorkspacePartition(w?.partition) || partitions.has(w.partition)) return false;
+      partitions.add(w.partition);
+      return true;
+    }).map(w => ({
       ...w,
       unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
       restoreTabs: w.restoreTabs === true,
       savedTabs: w.restoreTabs === true && Array.isArray(w.savedTabs) ? w.savedTabs.map(sanitizeSavedURL).filter(Boolean).slice(0, 50) : [],
       selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
     })) : [];
-    if (valid.length) return { workspaces: valid, activeWorkspaceId: !Array.isArray(parsed) && valid.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : valid[0].id };
+    if (valid.length) {
+      const activeWorkspaceId = !Array.isArray(parsed) && valid.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : valid[0].id;
+      const normalized = { activeWorkspaceId, workspaces: valid };
+      const needsRewrite = Array.isArray(parsed) || JSON.stringify(parsed) !== JSON.stringify(normalized);
+      if (needsRewrite) {
+        // Rewrite legacy/current settings immediately so sensitive URL components
+        // do not remain on disk until a later user action happens to save state.
+        try { saveWorkspaces(valid, activeWorkspaceId); }
+        catch { console.error("[roomtrail] Could not rewrite sanitized workspace settings; sensitive URL components may remain on disk until a later save or restart."); }
+      }
+      return normalized;
+    }
   } catch {}
   const defaults = [
     { id: newId(), name: "Workspace 1", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] },
@@ -58,18 +134,16 @@ function loadWorkspaces() {
   saveWorkspaces(defaults, defaults[0].id);
   return { workspaces: defaults, activeWorkspaceId: defaults[0].id };
 }
-function sanitizeSavedURL(value) {
-  if (typeof value !== "string") return "";
-  try {
-    const url = new URL(value);
-    if (!/^https?:$/.test(url.protocol)) return "";
-    url.username = ""; url.password = ""; url.hash = "";
-    return url.href;
-  } catch { return ""; }
-}
 function saveWorkspaces(list, activeWorkspaceId) {
-  fs.mkdirSync(path.dirname(dataFile()), { recursive: true });
-  fs.writeFileSync(dataFile(), JSON.stringify({ activeWorkspaceId, workspaces: list }, null, 2), { mode: 0o600 });
+  const file = dataFile();
+  const temporary = `${file}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(temporary, JSON.stringify({ activeWorkspaceId, workspaces: list }, null, 2), { mode: 0o600 });
+    fs.renameSync(temporary, file);
+  } finally {
+    try { fs.rmSync(temporary, { force: true }); } catch {}
+  }
 }
 class BrowserApp {
   constructor() {
@@ -79,6 +153,7 @@ class BrowserApp {
     this.tabs = [];
     this.activeTabId = null;
     this.downloadSessions = new Set();
+    this.downloadSmokeHook = loadDownloadSmokeHook();
     this.legalWindow = null;
     this.window = new BaseWindow({
       width: 1320, height: 860, minWidth: 760, minHeight: 540,
@@ -92,7 +167,14 @@ class BrowserApp {
       }
     });
     this.window.contentView.addChildView(this.toolbar);
-    this.toolbar.webContents.loadFile(path.join(__dirname, "index.html")).then(() => this.window.show());
+    this.toolbar.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    this.toolbar.webContents.on("will-navigate", (event, url) => {
+      if (url !== TOOLBAR_URL) event.preventDefault();
+    });
+    this.toolbar.webContents.on("before-input-event", (event, input) => {
+      this.handlePageZoomShortcut(event, input);
+    });
+    this.toolbar.webContents.loadURL(TOOLBAR_URL).then(() => this.window.show());
     this.window.on("resize", () => this.layout());
     this.window.on("closed", () => { this.dispose(); if (browserApp === this) browserApp = null; });
     this.restoreWorkspace(this.activeWorkspace());
@@ -101,15 +183,87 @@ class BrowserApp {
   activeWorkspace() { return this.workspaces.find(w => w.id === this.activeWorkspaceId); }
   visibleTabs() { return this.tabs.filter(t => t.workspaceId === this.activeWorkspaceId); }
   activeTab() { return this.tabs.find(t => t.id === this.activeTabId); }
+  tabURL(tab) {
+    if (!tab) return "";
+    try { return tab.view.webContents.getURL() || tab.lastUrl || HOME_URL; }
+    catch { return tab.lastUrl || HOME_URL; }
+  }
+  tabTitle(tab) {
+    try { return tab?.view.webContents.getTitle() || ""; }
+    catch { return ""; }
+  }
+  tabLoading(tab) {
+    try { return Boolean(tab?.view.webContents.isLoading()); }
+    catch { return false; }
+  }
+  tabCanGo(tab, direction) {
+    try { return direction === "back" ? tab.view.webContents.navigationHistory.canGoBack() : tab.view.webContents.navigationHistory.canGoForward(); }
+    catch { return false; }
+  }
+  tabZoomPercent(tab) {
+    try { return Math.round(tab.view.webContents.getZoomFactor() * 100); }
+    catch { return 100; }
+  }
+  sendSmokeKeyboardShortcut(target, shortcut) {
+    if (!app.commandLine.hasSwitch("roomtrail-smoke-input")) return false;
+    const contents = target === "toolbar" ? this.toolbar.webContents : target === "page" ? this.activeTab()?.view.webContents : null;
+    const keyCode = { zoomIn: "+", zoomOut: "-", zoomReset: "0" }[shortcut];
+    if (!contents || contents.isDestroyed() || !keyCode) return false;
+    const modifiers = shortcut === "zoomIn" ? ["control", "shift"] : ["control"];
+    contents.focus();
+    contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+    contents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+    return true;
+  }
+  handlePageZoomShortcut(event, input) {
+    if (input.type !== "keyDown" || !(input.control || input.meta) || input.alt) return false;
+    const key = input.key.toLowerCase();
+    const code = input.code;
+    let change = 0;
+    if (key === "+" || key === "=" || code === "NumpadAdd") change = 1;
+    else if (key === "-" || code === "NumpadSubtract") change = -1;
+    else if (key !== "0" && code !== "Numpad0") return false;
+    event.preventDefault();
+    const tab = this.activeTab();
+    if (!tab || tab.view.webContents.isDestroyed()) return true;
+    const currentFactor = tab.view.webContents.getZoomFactor();
+    const currentIndex = PAGE_ZOOM_FACTORS.reduce((nearest, factor, index) =>
+      Math.abs(factor - currentFactor) < Math.abs(PAGE_ZOOM_FACTORS[nearest] - currentFactor) ? index : nearest, DEFAULT_PAGE_ZOOM_INDEX);
+    const nextIndex = change === 0
+      ? DEFAULT_PAGE_ZOOM_INDEX
+      : Math.max(0, Math.min(PAGE_ZOOM_FACTORS.length - 1, currentIndex + change));
+    tab.view.webContents.setZoomFactor(PAGE_ZOOM_FACTORS[nextIndex]);
+    this.sendState();
+    return true;
+  }
   saveState() {
     for (const workspace of this.workspaces) {
       if (!workspace.restoreTabs) { workspace.savedTabs = []; workspace.selectedTab = 0; continue; }
       const tabs = this.tabs.filter(tab => tab.workspaceId === workspace.id);
-      workspace.savedTabs = tabs.map(tab => sanitizeSavedURL(tab.view.webContents.getURL()) || sanitizeSavedURL(tab.pendingUrl)).filter(Boolean).slice(0, 50);
+      workspace.savedTabs = tabs.map(tab => sanitizeSavedURL(this.tabURL(tab)) || sanitizeSavedURL(tab.pendingUrl)).filter(Boolean).slice(0, 50);
       const selected = tabs.findIndex(tab => tab.id === (workspace.id === this.activeWorkspaceId ? this.activeTabId : workspace.lastActiveTabId));
       workspace.selectedTab = selected >= 0 ? selected : Math.min(workspace.selectedTab || 0, Math.max(0, tabs.length - 1));
     }
     saveWorkspaces(this.workspaces, this.activeWorkspaceId);
+  }
+  markTabForDestruction(tab) {
+    tab.intentionalDestruction = true;
+  }
+  crashActivePageForSmoke() {
+    const tab = this.activeTab();
+    if (!tab || tab.view.webContents.isDestroyed()) return false;
+    tab.view.webContents.forcefullyCrashRenderer();
+    return true;
+  }
+  reloadActiveTab() {
+    const tab = this.activeTab();
+    if (!tab || tab.view.webContents.isDestroyed()) return false;
+    try {
+      tab.view.webContents.reload();
+      return true;
+    } catch {
+      return false;
+    }
   }
   async restoreWorkspace(workspace) {
     const urls = workspace.restoreTabs ? workspace.savedTabs : [];
@@ -228,19 +382,20 @@ class BrowserApp {
       activeWorkspaceId: this.activeWorkspaceId,
       tabs: this.visibleTabs().map(t => ({
         id: t.id,
-        title: t.view.webContents.getTitle() || "New tab",
-        url: t.view.webContents.getURL() === HOME_URL ? "" : t.view.webContents.getURL(),
-        loading: t.view.webContents.isLoading(),
-        canGoBack: t.view.webContents.navigationHistory.canGoBack(),
-        canGoForward: t.view.webContents.navigationHistory.canGoForward(),
+        title: this.tabTitle(t) || "New tab",
+        url: this.tabURL(t) === HOME_URL ? "" : this.tabURL(t),
+        loading: this.tabLoading(t),
+        canGoBack: this.tabCanGo(t, "back"),
+        canGoForward: this.tabCanGo(t, "forward"),
         active: t.id === this.activeTabId
       })),
-      activeUrl: active && active.view.webContents.getURL() !== HOME_URL ? active.view.webContents.getURL() : "",
-      activeTitle: active?.view.webContents.getTitle() || "",
-      activeHostname: hostnameOf(active?.view.webContents.getURL()),
+      activeUrl: active && this.tabURL(active) !== HOME_URL ? this.tabURL(active) : "",
+      activeTitle: this.tabTitle(active),
+      activeHostname: hostnameOf(this.tabURL(active)),
       protectionEnabled: Boolean(blocker),
-      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(active.view.webContents.getURL()))),
-      activeError: active?.error || ""
+      siteFilteringPaused: Boolean(active && this.activeWorkspace()?.unprotectedSites.includes(hostnameOf(this.tabURL(active)))),
+      activeError: active?.error || "",
+      pageZoomPercent: active ? this.tabZoomPercent(active) : 100
     };
   }
   sendState() {
@@ -268,7 +423,7 @@ class BrowserApp {
         webviewTag: false, allowRunningInsecureContent: false
       }
     });
-    const tab = { id: newId(), workspaceId: workspace.id, view, error: "", pendingUrl };
+    const tab = { id: newId(), workspaceId: workspace.id, view, error: "", pendingUrl, lastUrl: normalizedURL(target) || HOME_URL, intentionalDestruction: false };
     this.tabs.push(tab);
     this.window.contentView.addChildView(view);
     view.webContents.setWindowOpenHandler(({ url }) => {
@@ -276,12 +431,13 @@ class BrowserApp {
       return { action: "deny" };
     });
     view.webContents.on("before-input-event", (event, input) => {
+      if (this.handlePageZoomShortcut(event, input)) return;
       if (input.type !== "keyDown" || !(input.control || input.meta)) return;
       const key = input.key.toLowerCase();
       if (key === "l") { event.preventDefault(); this.toolbar.webContents.focus(); this.toolbar.webContents.send("browser:focus-address"); }
       else if (key === "t") { event.preventDefault(); this.createTab(HOME_URL); }
       else if (key === "w") { event.preventDefault(); this.closeTab(tab.id); }
-      else if (key === "r") { event.preventDefault(); view.webContents.reload(); }
+      else if (key === "r") { event.preventDefault(); this.reloadActiveTab(); }
     });
     const enforcePageNavigationPolicy = (event, details) => {
       const url = typeof details === "string" ? details : details?.url;
@@ -303,6 +459,14 @@ class BrowserApp {
       tab.error = /^ERR_[A-Z0-9_]+$/.test(errorDescription) ? errorDescription : "ERR_LOAD_FAILED";
       this.sendState();
     });
+    view.webContents.on("did-navigate", (_event, url) => { tab.lastUrl = url; });
+    view.webContents.on("did-navigate-in-page", (_event, url) => { tab.lastUrl = url; });
+    view.webContents.on("render-process-gone", (_event, details) => {
+      if (tab.intentionalDestruction || details?.reason === "clean-exit" || !this.tabs.includes(tab)) return;
+      tab.error = RENDERER_CRASH_ERROR;
+      this.saveState();
+      this.sendState();
+    });
     for (const event of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-start-loading", "did-stop-loading"]) {
       view.webContents.on(event, () => {
         if (workspace.restoreTabs && (event === "did-navigate" || event === "did-navigate-in-page")) this.saveState();
@@ -314,7 +478,23 @@ class BrowserApp {
     if (!this.downloadSessions.has(ses)) {
       this.downloadSessions.add(ses);
       ses.on("will-download", (_event, item) => {
-        const filename = path.basename(item.getFilename().replaceAll("\\", "/")) || "download";
+        const filename = safeDownloadFilename(item.getFilename());
+        let smoke = decideDownloadSmoke(this.downloadSmokeHook, item.getURLChain());
+        if (["accept", "cancel"].includes(smoke.mode) && !validateOwnedDownloadDirectory(smoke)) {
+          smoke = { mode: "reject", reason: "unowned-directory" };
+        }
+        if (smoke.mode !== "normal") {
+          item.once("done", (_doneEvent, state) => {
+            const validFixture = state === "completed" && smoke.mode === "accept"
+              && verifyDownloadFixture(smoke.destination, smoke.expectedBytes, smoke.expectedSha256);
+            if (!validFixture) cleanupDownloadArtifacts(smoke.destination);
+            console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=${validFixture ? state : state === "completed" ? "invalid" : state}`);
+          });
+          console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=selected reason=${smoke.reason || "none"}`);
+          if (smoke.mode === "accept") item.setSavePath(smoke.destination);
+          else { cleanupDownloadArtifacts(smoke.destination); item.cancel(); }
+          return;
+        }
         item.setSaveDialogOptions({
           title: "Save download",
           buttonLabel: "Save",
@@ -369,6 +549,7 @@ class BrowserApp {
     const i = this.tabs.findIndex(t => t.id === id && t.workspaceId === this.activeWorkspaceId);
     if (i < 0) return;
     const [tab] = this.tabs.splice(i, 1);
+    this.markTabForDestruction(tab);
     this.window.contentView.removeChildView(tab.view);
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     const rest = this.visibleTabs();
@@ -381,24 +562,31 @@ class BrowserApp {
   }
   async endWorkspace() {
     const workspace = this.activeWorkspace();
+    if (!workspace || !isWorkspacePartition(workspace.partition)
+      || this.workspaces.some(item => item !== workspace && item.partition === workspace.partition)) return false;
     const closing = this.tabs.filter(t => t.workspaceId === workspace.id);
     this.tabs = this.tabs.filter(t => t.workspaceId !== workspace.id);
     for (const tab of closing) {
+      this.markTabForDestruction(tab);
       this.window.contentView.removeChildView(tab.view);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
     }
     const ses = session.fromPartition(workspace.partition);
-    await ses.clearStorageData();
+    await ses.clearStorageData({ storages: WORKSPACE_STORAGE_TYPES });
     await ses.clearCache();
     workspace.savedTabs = [];
     workspace.selectedTab = 0;
     await this.createTab(HOME_URL);
     this.saveState();
     this.sendState();
+    return true;
   }
   dispose() {
     this.saveState();
-    for (const tab of this.tabs) if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+    for (const tab of this.tabs) {
+      this.markTabForDestruction(tab);
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+    }
     this.tabs = [];
   }
 }
@@ -413,7 +601,7 @@ function installSiteFilteringOverrides() {
     const contentsId = details.webContentsId ?? details.webContents?.id;
     const paused = browserApp?.isSiteFilteringPaused(contentsId, details.url) || false;
     if (app.commandLine.hasSwitch("roomtrail-filter-debug")) {
-      console.log(`[roomtrail-filter-check] request=${details.resourceType} host=${hostnameOf(details.url)} source=${hostnameOf(details.referrer)} contents=${contentsId ?? "none"} paused=${paused}`);
+      console.log(formatFilterDebug(details, contentsId, paused));
     }
     if (paused) return callback({ cancel: false });
     onBeforeRequest(details, callback);
@@ -435,6 +623,12 @@ function fromToolbar(event) {
 }
 function registerIPC() {
   ipcMain.handle("browser:state", event => fromToolbar(event) ? browserApp.state() : null);
+  ipcMain.handle("browser:smoke-keyboard-shortcut", (event, target, shortcut) =>
+    fromToolbar(event) && browserApp.sendSmokeKeyboardShortcut(target, shortcut));
+  if (app.commandLine.hasSwitch("roomtrail-smoke-renderer-crash")) {
+    ipcMain.handle("browser:smoke-crash-active-page", event =>
+      fromToolbar(event) && browserApp.crashActivePageForSmoke());
+  }
   ipcMain.handle("browser:open-legal", event => fromToolbar(event) && browserApp.openLegal());
   ipcMain.handle("browser:navigate", (event, value) => fromToolbar(event) && browserApp.navigate(value));
   ipcMain.handle("browser:new-tab", async (event, value) => {
@@ -457,12 +651,13 @@ function registerIPC() {
     if (!fromToolbar(event)) return;
     const t = browserApp.activeTab(); if (t?.view.webContents.navigationHistory.canGoForward()) t.view.webContents.navigationHistory.goForward();
   });
-  ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.activeTab()?.view.webContents.reload());
+  ipcMain.handle("browser:reload", event => fromToolbar(event) && browserApp.reloadActiveTab());
   ipcMain.handle("browser:toggle-site-filtering", event => fromToolbar(event) && browserApp.toggleSiteFiltering());
   ipcMain.handle("browser:end-workspace", event => fromToolbar(event) && browserApp.endWorkspace());
   ipcMain.handle("browser:restore-tabs", (event, enabled) => fromToolbar(event) && browserApp.setRestoreTabs(enabled));
 }
 app.whenReady().then(() => {
+  registerToolbarProtocol();
   try { blocker = loadBlocker(); installSiteFilteringOverrides(); }
   catch (error) { console.error("Roomtrail content filtering could not be initialized:", error.message); }
   registerIPC();
