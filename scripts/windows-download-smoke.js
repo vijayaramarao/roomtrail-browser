@@ -122,11 +122,12 @@ async function runScenario(action, behavior) {
     assert.equal(await page.evaluate("Boolean(document.getElementById('download'))"), true);
     await page.evaluate("document.getElementById('download').click()");
     const expectedState = action === "cancel" ? "selected" : behavior === "error" ? "interrupted" : "completed";
+    const expectedDecision = `[roomtrail-download-smoke] decision=${action} state=${expectedState}`;
     const decisionOutput = await waitFor(() => {
       const output = diagnostics.join("");
-      return output.includes("[roomtrail-download-smoke] decision=") ? output : null;
+      return output.includes(expectedDecision) || output.includes("[roomtrail-download-smoke] decision=reject") ? output : null;
     }, `${action}/${behavior} download lifecycle decision`, child);
-    assert.ok(decisionOutput.includes(`[roomtrail-download-smoke] decision=${action} state=${expectedState}`), `unexpected download decision diagnostics: ${decisionOutput}`);
+    assert.ok(decisionOutput.includes(expectedDecision), `unexpected download decision diagnostics: ${decisionOutput}`);
     await stopApp(child);
 
     const destination = path.join(ownedDir, "accepted-download.bin");
