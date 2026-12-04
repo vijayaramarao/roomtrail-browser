@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
+const { denySessionPermissions } = require("./permissions");
 
 const emitWarning = process.emitWarning.bind(process);
 process.emitWarning = (warning, ...args) => {
@@ -475,6 +476,7 @@ class BrowserApp {
     }
     const ses = session.fromPartition(workspace.partition);
     enableBlockingInSession(blocker, ses);
+    denySessionPermissions(ses);
     if (!this.downloadSessions.has(ses)) {
       this.downloadSessions.add(ses);
       ses.on("will-download", (_event, item) => {
@@ -502,8 +504,6 @@ class BrowserApp {
         });
       });
     }
-    ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    ses.setPermissionCheckHandler(() => false);
     if (activate) { this.activeTabId = tab.id; workspace.lastActiveTabId = tab.id; }
     this.layout();
     const destination = normalizedURL(target);
