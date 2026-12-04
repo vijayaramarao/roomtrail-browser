@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { MAX_PAGE_TITLE_BYTES, sanitizePageTitle } = require("../src/page-metadata");
+const { MAX_PAGE_TITLE_BYTES, MAX_PAGE_URL_DISPLAY_BYTES, sanitizePageTitle, sanitizePageURL } = require("../src/page-metadata");
 
 test("preserves ordinary page titles", () => {
   assert.equal(sanitizePageTitle("Roomtrail documentation"), "Roomtrail documentation");
@@ -27,4 +27,28 @@ test("bounds multibyte page titles without splitting characters", () => {
 test("rejects non-string page titles", () => {
   assert.equal(sanitizePageTitle(null), "");
   assert.equal(sanitizePageTitle({ title: "unexpected" }), "");
+});
+
+test("preserves page URLs at the display byte limit", () => {
+  const prefix = "https://example.test/";
+  const url = prefix + "a".repeat(MAX_PAGE_URL_DISPLAY_BYTES - Buffer.byteLength(prefix));
+  assert.equal(sanitizePageURL(url), url);
+});
+
+test("bounds overlong page URL displays and marks truncation", () => {
+  const url = sanitizePageURL("https://example.test/" + "a".repeat(MAX_PAGE_URL_DISPLAY_BYTES));
+  assert.equal(url.endsWith("…"), true);
+  assert.ok(Buffer.byteLength(url) <= MAX_PAGE_URL_DISPLAY_BYTES);
+});
+
+test("bounds multibyte page URL displays without splitting characters", () => {
+  const url = sanitizePageURL("🫏".repeat(MAX_PAGE_URL_DISPLAY_BYTES));
+  assert.equal(url.endsWith("…"), true);
+  assert.ok(Buffer.byteLength(url) <= MAX_PAGE_URL_DISPLAY_BYTES);
+  assert.equal(url.includes("�"), false);
+});
+
+test("rejects non-string page URL displays", () => {
+  assert.equal(sanitizePageURL(null), "");
+  assert.equal(sanitizePageURL({ url: "unexpected" }), "");
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 const MAX_PAGE_TITLE_BYTES = 256;
+const MAX_PAGE_URL_DISPLAY_BYTES = 4096;
 const ELLIPSIS = "…";
 const ELLIPSIS_BYTES = new TextEncoder().encode(ELLIPSIS).byteLength;
 const UTF8_ENCODER = new TextEncoder();
@@ -29,4 +30,20 @@ function sanitizePageTitle(value) {
   return truncated ? `${title}${ELLIPSIS}` : title;
 }
 
-module.exports = { MAX_PAGE_TITLE_BYTES, sanitizePageTitle };
+function sanitizePageURL(value) {
+  if (typeof value !== "string" || !value) return "";
+  const parts = [];
+  let bytes = 0;
+  for (const character of value) {
+    const length = UTF8_ENCODER.encode(character).byteLength;
+    if (bytes + length > MAX_PAGE_URL_DISPLAY_BYTES) {
+      while (parts.length && bytes + ELLIPSIS_BYTES > MAX_PAGE_URL_DISPLAY_BYTES) bytes -= parts.pop()[1];
+      return parts.map(part => part[0]).join("") + ELLIPSIS;
+    }
+    parts.push([character, length]);
+    bytes += length;
+  }
+  return value;
+}
+
+module.exports = { MAX_PAGE_TITLE_BYTES, MAX_PAGE_URL_DISPLAY_BYTES, sanitizePageTitle, sanitizePageURL };
