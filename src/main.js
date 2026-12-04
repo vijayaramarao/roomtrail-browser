@@ -9,7 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
-const { MAX_WORKSPACES, normalizeWorkspaceRecords } = require("./workspace-records");
+const { MAX_WORKSPACES, normalizeWorkspaceRecords, readWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 
@@ -105,7 +105,7 @@ function loadBlocker() {
 
 function loadWorkspaces() {
   try {
-    const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
+    const parsed = readWorkspaceSettings(dataFile());
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
     const savedActiveWorkspaceId = Array.isArray(parsed) ? "" : parsed.activeWorkspaceId;
     const records = normalizeWorkspaceRecords(list, savedActiveWorkspaceId);
@@ -129,7 +129,14 @@ function loadWorkspaces() {
       }
       return normalized;
     }
-  } catch {}
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      const reason = error?.code === "ERR_ROOMTRAIL_WORKSPACE_SETTINGS_TOO_LARGE" ? "oversized"
+        : error?.code === "ERR_ROOMTRAIL_WORKSPACE_SETTINGS_INVALID_UTF8" ? "invalid-utf8"
+          : error instanceof SyntaxError ? "invalid-json" : "unreadable";
+      console.error(`[roomtrail] Workspace settings are ${reason}; replacing the configuration with defaults without deleting Chromium partition data.`);
+    }
+  }
   const defaults = [
     { id: newId(), name: "Workspace 1", partition: newWorkspacePartition(), unprotectedSites: [] },
     { id: newId(), name: "Workspace 2", partition: newWorkspacePartition(), unprotectedSites: [] }
