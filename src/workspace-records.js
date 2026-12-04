@@ -77,6 +77,9 @@ function loadWorkspaceSettings(file, io = fs) {
 function writeWorkspaceSettings(file, settings, io = fs) {
   const temporary = temporaryWorkspaceSettingsFile(file);
   const bytes = Buffer.from(JSON.stringify(settings, null, 2));
+  if (bytes.length > MAX_WORKSPACE_FILE_BYTES) {
+    throw settingsError("ERR_ROOMTRAIL_WORKSPACE_SETTINGS_TOO_LARGE", "Workspace settings exceed the size limit");
+  }
   let descriptor;
   io.mkdirSync(require("node:path").dirname(file), { recursive: true });
   removeTemporaryWorkspaceSettings(file, io);
