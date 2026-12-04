@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, protocol, session } = require("electron");
 const path = require("node:path");
+const os = require("node:os");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
+const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 
 const emitWarning = process.emitWarning.bind(process);
 process.emitWarning = (warning, ...args) => {
@@ -33,6 +35,22 @@ const ghosteryIPCHandlersRegistered = new Set();
 const WORKSPACE_STORAGE_TYPES = [
   "cookies", "filesystem", "indexdb", "localstorage", "shadercache", "websql", "serviceworkers", "cachestorage"
 ];
+
+function loadDownloadSmokeHook() {
+  const present = app.commandLine.hasSwitch(DOWNLOAD_SMOKE_SWITCH);
+  const hook = resolveDownloadSmokeHook({
+    present,
+    value: present ? app.commandLine.getSwitchValue(DOWNLOAD_SMOKE_SWITCH) : "",
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    tempDir: os.tmpdir(),
+    homeDir: app.getPath("home")
+  });
+  if (["accept", "cancel"].includes(hook.mode) && !validateOwnedDownloadDirectory(hook)) {
+    return { mode: "reject", reason: "unowned-directory" };
+  }
+  return hook;
+}
 
 function registerToolbarProtocol() {
   protocol.handle(TOOLBAR_SCHEME, request => {
@@ -135,6 +153,7 @@ class BrowserApp {
     this.tabs = [];
     this.activeTabId = null;
     this.downloadSessions = new Set();
+    this.downloadSmokeHook = loadDownloadSmokeHook();
     this.legalWindow = null;
     this.window = new BaseWindow({
       width: 1320, height: 860, minWidth: 760, minHeight: 540,
@@ -457,6 +476,22 @@ class BrowserApp {
       this.downloadSessions.add(ses);
       ses.on("will-download", (_event, item) => {
         const filename = safeDownloadFilename(item.getFilename());
+        let smoke = decideDownloadSmoke(this.downloadSmokeHook, item.getURLChain());
+        if (["accept", "cancel"].includes(smoke.mode) && !validateOwnedDownloadDirectory(smoke)) {
+          smoke = { mode: "reject", reason: "unowned-directory" };
+        }
+        if (smoke.mode !== "normal") {
+          item.once("done", (_doneEvent, state) => {
+            const validFixture = state === "completed" && smoke.mode === "accept"
+              && verifyDownloadFixture(smoke.destination, smoke.expectedBytes, smoke.expectedSha256);
+            if (!validFixture) cleanupDownloadArtifacts(smoke.destination);
+            console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=${validFixture ? state : state === "completed" ? "invalid" : state}`);
+          });
+          console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=selected reason=${smoke.reason || "none"}`);
+          if (smoke.mode === "accept") item.setSavePath(smoke.destination);
+          else { cleanupDownloadArtifacts(smoke.destination); item.cancel(); }
+          return;
+        }
         item.setSaveDialogOptions({
           title: "Save download",
           buttonLabel: "Save",
