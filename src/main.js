@@ -12,6 +12,7 @@ const { denySessionPermissions } = require("./permissions");
 const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
+const { installSingleInstanceGuard } = require("./single-instance");
 
 const emitWarning = process.emitWarning.bind(process);
 process.emitWarning = (warning, ...args) => {
@@ -657,14 +658,16 @@ function registerIPC() {
   ipcMain.handle("browser:end-workspace", event => fromToolbar(event) && browserApp.endWorkspace());
   ipcMain.handle("browser:restore-tabs", (event, enabled) => fromToolbar(event) && browserApp.setRestoreTabs(enabled));
 }
-app.whenReady().then(() => {
-  registerToolbarProtocol();
-  try { blocker = loadBlocker(); installSiteFilteringOverrides(); }
-  catch (error) { console.error("Roomtrail content filtering could not be initialized:", error.message); }
-  registerIPC();
-  browserApp = new BrowserApp();
-});
-app.on("before-quit", () => browserApp?.saveState());
-app.on("activate", () => { if (!browserApp) browserApp = new BrowserApp(); });
-app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+if (installSingleInstanceGuard(app, () => browserApp)) {
+  app.whenReady().then(() => {
+    registerToolbarProtocol();
+    try { blocker = loadBlocker(); installSiteFilteringOverrides(); }
+    catch (error) { console.error("Roomtrail content filtering could not be initialized:", error.message); }
+    registerIPC();
+    browserApp = new BrowserApp();
+  });
+  app.on("before-quit", () => browserApp?.saveState());
+  app.on("activate", () => { if (!browserApp) browserApp = new BrowserApp(); });
+  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+}
 
