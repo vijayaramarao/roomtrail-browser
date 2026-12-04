@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { MAX_DOWNLOAD_FILENAME_BYTES, MAX_SAVED_URL_BYTES, normalizedURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
+const { MAX_DOWNLOAD_FILENAME_BYTES, MAX_SAVED_URL_BYTES, normalizedURL, isAllowedPageNavigation, isAllowedSubframeNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -32,6 +32,12 @@ assert.equal(hostnameOf("https://Sub.Example.com./path"), "sub.example.com");
 for (const url of ["https://example.com/", "http://127.0.0.1/", "about:blank"]) assert.equal(isAllowedPageNavigation(url), true);
 for (const url of ["file:///private.txt", "mailto:test@example.invalid", "tel:+61000000000", "sms:+61000000000?body=test", "intent://test/#Intent;scheme=https;end", "ms-settings:privacy", "ftp://127.0.0.1/test", "data:text/plain,test", "javascript:void 0", "roomtrail-test://target", "about:srcdoc", "C:\\\\private.txt", ""]) {
   assert.equal(isAllowedPageNavigation(url), false, `page navigation must reject: ${url}`);
+}
+for (const url of ["https://example.com/frame", "http://127.0.0.1/frame", "about:blank", "about:blank#frame", "about:srcdoc", "data:text/html,frame", "blob:https://example.com/id"]) {
+  assert.equal(isAllowedSubframeNavigation(url), true, `subframe navigation must preserve compatible content: ${url}`);
+}
+for (const url of ["file:///private.txt", "mailto:test@example.invalid", "tel:+61000000000", "sms:+61000000000?body=test", "intent://test/#Intent;scheme=https;end", "ms-settings:privacy", "ftp://127.0.0.1/test", "roomtrail-test://target", "javascript:void 0", "about:config", ""]) {
+  assert.equal(isAllowedSubframeNavigation(url), false, `subframe navigation must reject: ${url}`);
 }
 
 assert.equal(
