@@ -121,7 +121,7 @@ async function runScenario(action, behavior) {
     page = await cdpFor(pageTarget);
     assert.equal(await page.evaluate("Boolean(document.getElementById('download'))"), true);
     await page.evaluate("document.getElementById('download').click()");
-    const expectedState = action === "cancel" ? "selected" : behavior === "error" ? "interrupted" : "completed";
+    const expectedState = action === "cancel" ? "selected" : behavior === "error" ? "invalid" : "completed";
     const expectedDecision = `[roomtrail-download-smoke] decision=${action} state=${expectedState}`;
     const decisionOutput = await waitFor(() => {
       const output = diagnostics.join("");
@@ -178,8 +178,7 @@ server = http.createServer((request, response) => {
   if (scenario.behavior === "complete") {
     response.end(fixture);
   } else if (scenario.behavior === "error") {
-    response.write(fixture.subarray(0, 8));
-    setTimeout(() => response.destroy(), 150);
+    response.end(Buffer.alloc(fixture.length, 0x58));
   } else {
     let offset = 0;
     const timer = setInterval(() => {
@@ -200,7 +199,7 @@ server = http.createServer((request, response) => {
     await runScenario("accept", "complete"),
     await runScenario("accept", "error")
   ];
-  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; interruption cleanup left no partial files; hostile names stayed contained.\n`);
+  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; hostile names stayed contained.\n`);
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
