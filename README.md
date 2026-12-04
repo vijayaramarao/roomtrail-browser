@@ -54,7 +54,7 @@ Help us improve Roomtrail: tell us what felt clear or confusing, which sites or 
 
 Maintainers and testers can create a constrained, privacy-safe compatibility report with the optional [manual Windows real-site workflow](docs/WINDOWS-REAL-SITE-TESTING.md). It contacts selected third-party sites only when run explicitly and is not a required CI check.
 
-The [manual Windows accessibility protocol](docs/WINDOWS-ACCESSIBILITY-TESTING.md) provides privacy-safe, repeatable keyboard, focus, screen-reader, Contrast theme, zoom, and error-announcement checks. It is a test plan, not a claim that the review has been run or passed.
+The [manual Windows accessibility protocol](docs/WINDOWS-ACCESSIBILITY-TESTING.md) provides privacy-safe, repeatable keyboard, focus, screen-reader, Contrast theme, zoom, and error-announcement checks. It is a test plan, not a claim that the review has been run or passed. The [actual prior-release migration protocol](docs/WINDOWS-PRIOR-RELEASE-MIGRATION.md) similarly defines bounded evidence for a future official-release upgrade; the existing synthetic CI upgrade does not complete that gate.
 
 Join the [Roomtrail Discord](https://discord.gg/VBMCheh7n) for community questions and discussion. Report vulnerabilities privately through [GitHub](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new), not in Discord.
 
