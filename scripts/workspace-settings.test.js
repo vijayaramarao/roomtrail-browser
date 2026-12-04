@@ -49,11 +49,16 @@ test("rejects a settings file that grows past the limit while being read", () =>
 });
 
 test("rejects invalid UTF-8 and closes the settings file", () => {
+  let reads = 0;
   let closed = false;
   const io = {
     openSync: () => 9,
     fstatSync: () => ({ size: 1 }),
-    readSync: (_descriptor, buffer, offset) => { buffer[offset] = 0xff; return 1; },
+    readSync: (_descriptor, buffer, offset) => {
+      if (reads++ > 0) return 0;
+      buffer[offset] = 0xff;
+      return 1;
+    },
     closeSync: descriptor => { assert.equal(descriptor, 9); closed = true; }
   };
   assert.throws(() => readWorkspaceSettings("ignored", io), { code: "ERR_ROOMTRAIL_WORKSPACE_SETTINGS_INVALID_UTF8" });
