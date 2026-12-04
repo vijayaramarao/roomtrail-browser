@@ -167,6 +167,11 @@ const diagnostics = [];
 
   await assertContained("file-location", () => assignment(localFileURL));
   await assertContained("mailto-link", () => click("mailto:roomtrail@example.invalid"), "app-enforced");
+  await assertContained("tel-link", () => click("tel:+61000000000"), "app-enforced");
+  await assertContained("sms-link", () => click("sms:+61000000000?body=roomtrail-navigation-smoke"), "app-enforced");
+  await assertContained("intent-link", () => click("intent://roomtrail-navigation-smoke/#Intent;scheme=https;end"), "app-enforced");
+  await assertContained("settings-link", () => click("ms-settings:privacy"), "app-enforced");
+  await assertContained("ftp-location", () => assignment("ftp://127.0.0.1/roomtrail-navigation-smoke"));
   await assertContained("custom-form", () => form("roomtrail-test://external/launch"), "app-enforced");
   const dataTarget = `data:text/html,<p>ROOMTRAIL_DATA_TARGET</p><img src="http://127.0.0.1:${server.address().port}/side-effect">`;
   await assertContained("data-meta-refresh", () => meta(dataTarget));
@@ -176,6 +181,11 @@ const diagnostics = [];
   for (const [name, target] of [
     ["file", localFileURL],
     ["mailto", "mailto:roomtrail@example.invalid"],
+    ["tel", "tel:+61000000000"],
+    ["sms", "sms:+61000000000?body=roomtrail-navigation-smoke"],
+    ["intent", "intent://roomtrail-navigation-smoke/#Intent;scheme=https;end"],
+    ["settings", "ms-settings:privacy"],
+    ["ftp", "ftp://127.0.0.1/roomtrail-navigation-smoke"],
     ["data", dataTarget],
     ["javascript", "javascript:document.body.dataset.roomtrailRedirect='ran'"],
     ["custom", "roomtrail-test://external/redirect"]
