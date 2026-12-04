@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
+const { MAX_SAVED_URL_BYTES, normalizedURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -32,6 +32,10 @@ assert.equal(
   "https://sub.example.test:8443/kept/path"
 );
 assert.equal(sanitizeSavedURL("http://example.test/path?changes=app-state"), "http://example.test/path");
+const savedURLPrefix = "https://example.test/";
+const maximumSavedURL = savedURLPrefix + "a".repeat(MAX_SAVED_URL_BYTES - Buffer.byteLength(savedURLPrefix));
+assert.equal(sanitizeSavedURL(maximumSavedURL), maximumSavedURL);
+assert.equal(sanitizeSavedURL(maximumSavedURL + "a"), "", "overlong saved URL rejected");
 for (const value of ["file:///private/path", "about:blank", "not a URL", null]) {
   assert.equal(sanitizeSavedURL(value), "", `non-HTTP(S) saved URL rejected: ${String(value)}`);
 }
@@ -85,4 +89,4 @@ function request(url, type, sourceUrl = "https://publisher.example/article") {
 assert.equal(blocker.match(request("https://google-analytics.com/g/collect", "script")).match, true);
 assert.equal(blocker.match(request("https://ad.doubleclick.net/pagead/id", "image")).match, true);
 assert.equal(blocker.match(request("https://publisher.example/content.js", "script")).match, false);
-process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs omit credentials, queries, and fragments; workspace partitions require bounded persistent identifiers; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
+process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs are byte-bounded and omit credentials, queries, and fragments; workspace partitions require bounded persistent identifiers; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");

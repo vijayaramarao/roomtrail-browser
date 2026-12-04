@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 const HOME_URL = "about:blank";
 const SEARCH_URL = "https://duckduckgo.com/?q=";
+const MAX_SAVED_URL_BYTES = 1536;
+const UTF8_ENCODER = new TextEncoder();
 
 function normalizedURL(value) {
   const input = String(value || "").trim();
@@ -47,7 +49,8 @@ function sanitizeSavedURL(value) {
     url.password = "";
     url.search = "";
     url.hash = "";
-    return url.href;
+    const sanitized = url.href;
+    return UTF8_ENCODER.encode(sanitized).byteLength <= MAX_SAVED_URL_BYTES ? sanitized : "";
   } catch {
     return "";
   }
@@ -86,4 +89,4 @@ function sanitizeNavigationWarning(value) {
   return `Page failed to load (${error}).`;
 }
 
-module.exports = { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
+module.exports = { MAX_SAVED_URL_BYTES, normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
