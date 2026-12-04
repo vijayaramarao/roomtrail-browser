@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { ElectronBlocker, Request } = require("@ghostery/adblocker-electron");
-const { MAX_SAVED_URL_BYTES, normalizedURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
+const { MAX_DOWNLOAD_FILENAME_BYTES, MAX_SAVED_URL_BYTES, normalizedURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("../src/navigation");
 
 for (const input of [
   "/home/person/private.txt",
@@ -61,6 +61,13 @@ for (const device of ["CON", "PRN", "AUX", "NUL", ...Array.from({ length: 9 }, (
   assert.equal(safeDownloadFilename(device.toLowerCase()), "download", `${device} device basename`);
   assert.equal(safeDownloadFilename(`${device}.report.txt`), "download", `${device} device basename with extension`);
 }
+const maximumDownloadName = "a".repeat(MAX_DOWNLOAD_FILENAME_BYTES - 4) + ".txt";
+assert.equal(safeDownloadFilename(maximumDownloadName), maximumDownloadName, "download filename at byte limit retained");
+assert.equal(safeDownloadFilename("a".repeat(MAX_DOWNLOAD_FILENAME_BYTES) + ".txt"), maximumDownloadName, "extension retained when long filename truncated");
+const boundedUnicodeDownload = safeDownloadFilename("🫏".repeat(MAX_DOWNLOAD_FILENAME_BYTES) + ".pdf");
+assert.equal(Buffer.byteLength(boundedUnicodeDownload), MAX_DOWNLOAD_FILENAME_BYTES);
+assert.equal(boundedUnicodeDownload.endsWith(".pdf"), true);
+assert.equal(boundedUnicodeDownload.includes("�"), false, "download filename must not split Unicode characters");
 
 const filterDebug = formatFilterDebug({
   resourceType: "xhr",
@@ -89,4 +96,4 @@ function request(url, type, sourceUrl = "https://publisher.example/article") {
 assert.equal(blocker.match(request("https://google-analytics.com/g/collect", "script")).match, true);
 assert.equal(blocker.match(request("https://ad.doubleclick.net/pagead/id", "image")).match, true);
 assert.equal(blocker.match(request("https://publisher.example/content.js", "script")).match, false);
-process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs are byte-bounded and omit credentials, queries, and fragments; workspace partitions require bounded persistent identifiers; download suggestions sanitized; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
+process.stdout.write("Privacy checks passed: local paths/schemes rejected; saved HTTP(S) URLs are byte-bounded and omit credentials, queries, and fragments; workspace partitions require bounded persistent identifiers; download suggestions sanitized and byte-bounded; filter diagnostics sanitized; bundled tracker rules match; first-party content allowed.\n");
