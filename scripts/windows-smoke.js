@@ -35,7 +35,7 @@ const server = http.createServer((req, res) => {
     ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
     : "";
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
-  res.end(`<!doctype html><title>Local test page</title>${seedScript}<script src="${trackerUrl}"></script>`);
+  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}<script src="${trackerUrl}"></script>`);
 });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -101,6 +101,64 @@ async function metrics() {
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
   return response.json();
 }
+async function pageTargets(debugPort) {
+  const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+  if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
+  return (await response.json()).filter(item => item.type === "page");
+}
+async function assertToolbarSemantics(cdp) {
+  const snapshot = await cdp.evaluate(`(async () => {
+    const state = await window.browserAPI.state();
+    const controls = [...document.querySelectorAll(".chrome button, .chrome input")].map(control => {
+      const labels = control.labels ? [...control.labels].map(label => label.textContent.trim()).filter(Boolean) : [];
+      const name = (control.getAttribute("aria-label") || "").trim()
+        || labels.join(" ").trim()
+        || control.textContent.trim()
+        || (control.getAttribute("title") || "").trim();
+      return { id: control.id, className: control.className, name };
+    });
+    const tablist = selector => [...document.querySelectorAll(selector)].map(item => ({
+      id: item.dataset.workspaceId || item.dataset.tabId,
+      selected: item.getAttribute("aria-selected"),
+      tabIndex: item.tabIndex
+    }));
+    return {
+      controls,
+      workspaces: tablist("#workspaces [role=tab]"),
+      tabs: tablist("#tabs [role=tab]"),
+      activeWorkspaceId: state.activeWorkspaceId,
+      activeTabId: state.tabs.find(tab => tab.active)?.id || null
+    };
+  })()`);
+  const unnamed = snapshot.controls.filter(control => !control.name);
+  assert.deepEqual(unnamed, [], `every interactive toolbar control should have a non-empty accessible name: ${JSON.stringify(unnamed)}`);
+  for (const [name, items, activeId] of [
+    ["workspace", snapshot.workspaces, snapshot.activeWorkspaceId],
+    ["open-tab", snapshot.tabs, snapshot.activeTabId]
+  ]) {
+    assert.equal(items.filter(item => item.selected === "true").length, 1, `${name} tablist should have exactly one selected item`);
+    assert.equal(items.filter(item => item.tabIndex === 0).length, 1, `${name} tablist should have exactly one item in the tab order`);
+    assert.equal(items.find(item => item.selected === "true")?.id, activeId, `${name} DOM selection should agree with app state`);
+    assert.equal(items.find(item => item.tabIndex === 0)?.id, activeId, `${name} tab stop should agree with app state`);
+  }
+  return snapshot;
+}
+
+async function zoomFeedback(cdp) {
+  return cdp.evaluate(`(() => {
+    const level = document.getElementById("zoom-level");
+    const status = document.getElementById("zoom-status");
+    const rect = level.getBoundingClientRect();
+    return {
+      text: level.textContent.trim(),
+      visible: rect.width > 0 && rect.height > 0 && getComputedStyle(level).visibility !== "hidden",
+      statusRole: status.getAttribute("role"),
+      statusLive: status.getAttribute("aria-live"),
+      statusAtomic: status.getAttribute("aria-atomic"),
+      announcement: status.textContent.trim()
+    };
+  })()`);
+}
 
 let app;
 let cdp;
@@ -114,6 +172,9 @@ const diagnostics = [];
   app = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
+    "--roomtrail-smoke-input",
+    "--roomtrail-smoke-renderer-crash",
+    "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
     `--user-data-dir=${userDataDir}`
@@ -159,17 +220,64 @@ const diagnostics = [];
   assert.deepEqual(state.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace"], "legacy workspaces should load without loss");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off for legacy workspaces");
   assert.equal(await cdp.evaluate('document.querySelectorAll("#tabs button button").length'), 0, "tab controls must not nest interactive buttons");
+  await assertToolbarSemantics(cdp);
   const firstWorkspaceId = state.activeWorkspaceId;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId !== firstWorkspaceId, "ArrowRight workspace navigation", app);
+  const secondWorkspaceId = await waitFor(async () => {
+    const result = await cdp.evaluate(`(async () => {
+      const current = await window.browserAPI.state();
+      return current.activeWorkspaceId !== ${JSON.stringify(firstWorkspaceId)}
+        && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId ? current.activeWorkspaceId : null;
+    })()`);
+    return result || null;
+  }, "ArrowRight workspace navigation and rerendered focus", app);
+  await assertToolbarSemantics(cdp);
   await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); })()`);
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === firstWorkspaceId, "ArrowLeft workspace navigation", app);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.activeWorkspaceId === ${JSON.stringify(firstWorkspaceId)}
+      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
+  })()`), "ArrowLeft workspace navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.activeWorkspaceId === ${JSON.stringify(secondWorkspaceId)}
+      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
+  })()`), "End workspace navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.activeWorkspaceId === ${JSON.stringify(firstWorkspaceId)}
+      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
+  })()`), "Home workspace navigation and rerendered focus", app);
+  await assertToolbarSemantics(cdp);
   await cdp.evaluate("window.browserAPI.newTab()");
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 2, "second tab for keyboard navigation", app);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.length === 2 && document.querySelectorAll("#tabs [role=tab]").length === 2;
+  })()`), "second rendered tab for keyboard navigation", app);
   state = await cdp.evaluate("window.browserAPI.state()");
   const secondTabId = state.tabs.find(item => item.active).id;
+  const firstTabId = state.tabs.find(item => !item.active).id;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.find(item => item.id === secondTabId)?.active, "ArrowRight tab navigation", app);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.find(item => item.id === ${JSON.stringify(secondTabId)})?.active
+      && document.activeElement?.dataset.tabId === ${JSON.stringify(secondTabId)};
+  })()`), "ArrowRight tab navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.find(item => item.id === ${JSON.stringify(firstTabId)})?.active
+      && document.activeElement?.dataset.tabId === ${JSON.stringify(firstTabId)};
+  })()`), "Home tab navigation and rerendered focus", app);
+  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); })()`);
+  await waitFor(async () => await cdp.evaluate(`(async () => {
+    const current = await window.browserAPI.state();
+    return current.tabs.find(item => item.id === ${JSON.stringify(secondTabId)})?.active
+      && document.activeElement?.dataset.tabId === ${JSON.stringify(secondTabId)};
+  })()`), "End tab navigation and rerendered focus", app);
+  await assertToolbarSemantics(cdp);
   assert.match(await cdp.evaluate("document.getElementById('close-active-tab').getAttribute('aria-label')"), /^Close active tab:/, "active-tab close control should have an accessible name");
   await cdp.evaluate("document.getElementById('close-active-tab').click()");
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1, "close active tab action", app);
@@ -188,6 +296,110 @@ const diagnostics = [];
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.activeHostname, "publisher.example");
   assert.equal(state.siteFilteringPaused, false);
+  assert.equal(state.pageZoomPercent, 100, "new tabs should start at 100% page zoom");
+  assert.deepEqual(await zoomFeedback(cdp), {
+    text: "Zoom 100%",
+    visible: true,
+    statusRole: "status",
+    statusLive: "polite",
+    statusAtomic: "true",
+    announcement: ""
+  }, "the active page zoom should have visible text and a polite atomic status region without an initial announcement");
+
+  const zoomTabId = state.tabs.find(item => item.active).id;
+  const zoomUrl = state.activeUrl;
+  await cdp.evaluate("document.getElementById('address').focus()");
+  assert.equal(await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomIn')"), true, "packaged smoke input should be enabled");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.pageZoomPercent === 110 && feedback.text === "Zoom 110%" && feedback.announcement === "Page zoom 110 percent";
+  }, "Ctrl+Plus zoom feedback from toolbar focus", app);
+  assert.equal(await cdp.evaluate("document.activeElement.id"), "address", "page zoom should preserve toolbar focus");
+
+  await cdp.evaluate("window.browserAPI.newTab()");
+  const defaultZoomTabId = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    const active = current.tabs.find(tab => tab.active);
+    return current.tabs.length === 2 && active?.id !== zoomTabId && current.pageZoomPercent === 100
+      && feedback.text === "Zoom 100%" && feedback.announcement === "" ? active.id : null;
+  }, "new-tab default zoom feedback without a zoom announcement", app);
+  await cdp.evaluate(`window.browserAPI.activateTab(${JSON.stringify(zoomTabId)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.tabs.find(tab => tab.id === zoomTabId)?.active && current.pageZoomPercent === 110
+      && feedback.text === "Zoom 110%" && feedback.announcement === "";
+  }, "tab-specific zoom feedback after switching tabs", app);
+  await cdp.evaluate(`window.browserAPI.closeTab(${JSON.stringify(defaultZoomTabId)})`);
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('toolbar', 'zoomReset')");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.pageZoomPercent === 100 && feedback.text === "Zoom 100%" && feedback.announcement === "Page zoom 100 percent";
+  }, "Ctrl+0 reset feedback from toolbar focus", app);
+
+  await pageCdp.evaluate("document.getElementById('zoom-focus').focus()");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 110, "Ctrl+Plus page zoom", app);
+  assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "page zoom should preserve page focus");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).pageZoomPercent === 100, "Ctrl+Minus page zoom", app);
+  for (let i = 0; i < 20; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomIn')");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.pageZoomPercent === 300 && (await zoomFeedback(cdp)).text === "Zoom 300%";
+  }, "visible 300% upper zoom bound", app);
+  for (let i = 0; i < 30; i++) await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomOut')");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.pageZoomPercent === 50 && (await zoomFeedback(cdp)).text === "Zoom 50%";
+  }, "visible 50% lower zoom bound", app);
+  state = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(state.tabs.find(item => item.active).id, zoomTabId, "zoom shortcuts should preserve the active tab");
+  assert.equal(state.activeUrl, zoomUrl, "zoom shortcuts should preserve the active page");
+  assert.equal(await pageCdp.evaluate("document.activeElement.id"), "zoom-focus", "bounded page zoom should preserve page focus");
+  await cdp.evaluate("window.browserAPI.smokeKeyboardShortcut('page', 'zoomReset')");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const feedback = await zoomFeedback(cdp);
+    return current.pageZoomPercent === 100 && feedback.text === "Zoom 100%" && feedback.announcement === "Page zoom 100 percent";
+  }, "Ctrl+0 page zoom reset feedback", app);
+
+  const sourceTabId = state.tabs.find(item => item.active).id;
+  const popupUrl = `http://publisher.example:${server.address().port}/popup-destination`;
+  const targetsBeforePopup = await pageTargets(debugPort);
+  const pagesBeforePopup = (await metrics()).pages;
+  assert.equal(await pageCdp.evaluate(`window.open(${JSON.stringify(popupUrl)}, "_blank") === null`), true, "Chromium should return null when Roomtrail denies the native popup");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.length === 2 && current.tabs.some(item => item.active && item.url === popupUrl);
+  }, "the HTTP popup request to become an ordinary Roomtrail tab", app);
+  await waitFor(async () => (await metrics()).pages > pagesBeforePopup, "the popup destination in its Roomtrail tab", app);
+  const popupTabId = (await cdp.evaluate("window.browserAPI.state()")).tabs.find(item => item.active).id;
+  const targetsAfterPopup = await pageTargets(debugPort);
+  assert.equal(targetsAfterPopup.length, targetsBeforePopup.length + 1, "the popup should add only its Roomtrail tab target, not a separate native-window target");
+  assert.equal(targetsAfterPopup.filter(item => item.url === popupUrl).length, 1, "the popup destination should have exactly one page target");
+  await cdp.evaluate(`window.browserAPI.closeTab(${JSON.stringify(popupTabId)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.length === 1 && current.tabs.some(item => item.id === sourceTabId && item.active);
+  }, "the popup test tab to close", app);
+  await waitFor(async () => (await pageTargets(debugPort)).length === targetsBeforePopup.length, "the popup tab target to close", app);
+
+  const targetsBeforeUnsupported = await pageTargets(debugPort);
+  const tabsBeforeUnsupported = (await cdp.evaluate("window.browserAPI.state()")).tabs.length;
+  const metricsBeforeUnsupported = await metrics();
+  const unsupportedResults = await pageCdp.evaluate(`[
+    window.open("file:///C:/roomtrail-popup-smoke-does-not-exist.txt", "_blank") === null,
+    window.open("mailto:roomtrail-popup-smoke@example.invalid", "_blank") === null
+  ]`);
+  assert.deepEqual(unsupportedResults, [true, true], "denied file: and mailto: popup requests should return null");
+  await pageCdp.evaluate("fetch('/metrics', { cache: 'no-store' }).then(response => response.json())");
+  assert.equal((await cdp.evaluate("window.browserAPI.state()")).tabs.length, tabsBeforeUnsupported, "unsupported popup schemes must not create Roomtrail tabs");
+  assert.deepEqual((await pageTargets(debugPort)).map(item => item.id).sort(), targetsBeforeUnsupported.map(item => item.id).sort(), "unsupported popup schemes must not create page or native-window targets");
+  assert.deepEqual(await metrics(), metricsBeforeUnsupported, "unsupported popup schemes must not request the local fixture");
 
   const paused = await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
   assert.equal(paused, true, "toolbar request should pause filtering for the current hostname");
@@ -267,7 +479,63 @@ const diagnostics = [];
   clearCdp = await cdpFor(clearCheckTarget);
   assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), null, "Clear space should remove local storage");
   assert.equal(await clearCdp.evaluate("document.cookie"), "", "Clear space should remove cookies");
-  process.stdout.write("Windows integration passed: isolated profile; restoration defaults off; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage.\n");
+  const permissionUrl = `http://localhost:${server.address().port}/permissions`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
+  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the local permission test page", app);
+  assert.equal(await clearCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
+  assert.equal(await clearCdp.evaluate("typeof Notification.requestPermission"), "function", "Notification permission API should be available");
+  const notificationPermission = await clearCdp.evaluate(`Promise.race([
+    Notification.requestPermission(),
+    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
+  ])`);
+  assert.equal(notificationPermission, "denied", "notification permission requests should be denied without prompting");
+  assert.equal(await clearCdp.evaluate("typeof navigator.mediaDevices?.getUserMedia"), "function", "media permission API should be available");
+  const mediaPermission = await clearCdp.evaluate(`Promise.race([
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+      stream.getTracks().forEach(track => track.stop());
+      return "granted";
+    }, error => error.name),
+    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
+  ])`);
+  assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
+
+  state = await cdp.evaluate("window.browserAPI.state()");
+  const crashWorkspaceId = state.activeWorkspaceId;
+  const crashTabId = state.tabs.find(item => item.active).id;
+  const crashUrl = state.activeUrl;
+  const pagesBeforeCrashRecovery = (await metrics()).pages;
+  assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashActivePage()"), true, "the explicitly enabled smoke action should crash the active page renderer");
+  const crashedState = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
+    return current?.activeError === "ERR_RENDERER_CRASHED" ? current : null;
+  }, "sanitized active-page renderer crash state", app);
+  assert.equal(app.exitCode, null, "the browser process should stay alive after the page renderer crash");
+  assert.equal(crashedState.activeWorkspaceId, crashWorkspaceId, "renderer crash state should preserve the active workspace");
+  assert.equal(crashedState.tabs.find(item => item.active)?.id, crashTabId, "renderer crash state should preserve the active tab");
+  assert.equal(crashedState.activeUrl, crashUrl, "renderer crash state should preserve the active page address");
+  const terminationFields = [];
+  const inspectKeys = (value, path = "") => {
+    if (!value || typeof value !== "object") return;
+    for (const [key, nested] of Object.entries(value)) {
+      const fieldPath = path ? `${path}.${key}` : key;
+      if (/reason|detail|exit/i.test(key)) terminationFields.push(fieldPath);
+      inspectKeys(nested, fieldPath);
+    }
+  };
+  inspectKeys(crashedState);
+  assert.deepEqual(terminationFields, [], "renderer crash state must not expose raw termination fields at any depth");
+  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.", "fixed sanitized renderer crash UI", app);
+  await assertToolbarSemantics(cdp);
+  await cdp.evaluate("document.getElementById(\'reload\').click()");
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const pageRecovered = (await metrics()).pages > pagesBeforeCrashRecovery;
+    return pageRecovered && current.activeError === "" && current.activeWorkspaceId === crashWorkspaceId
+      && current.tabs.find(item => item.active)?.id === crashTabId && current.activeUrl === crashUrl;
+  }, "normal Reload to recover the local page without changing workspace or tab", app);
+  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "successful recovery to clear the crash UI", app);
+  await assertToolbarSemantics(cdp);
+  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));

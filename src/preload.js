@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("browserAPI", {
   state: () => ipcRenderer.invoke("browser:state"),
+  smokeKeyboardShortcut: (target, shortcut) => ipcRenderer.invoke("browser:smoke-keyboard-shortcut", target, shortcut),
+  smokeCrashActivePage: () => ipcRenderer.invoke("browser:smoke-crash-active-page"),
   openLegal: () => ipcRenderer.invoke("browser:open-legal"),
   navigate: value => ipcRenderer.invoke("browser:navigate", value),
   newTab: value => ipcRenderer.invoke("browser:new-tab", value),

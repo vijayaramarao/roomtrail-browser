@@ -11,25 +11,40 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Local blank new tabs; searches only leave the app after user input.
 - [x] No analytics, telemetry, account, or sync code in the current build.
 - [x] Renderer sandboxing, context isolation, and web security enabled.
+- [x] Main-process page-tab policy contains unsupported top-level schemes and denies external-protocol popup handling.
+- [x] Restrictive CSP, an allowlisted local `roomtrail:` resource protocol, and main-process navigation/popup guards are scoped to the packaged local toolbar; static and packaged localhost-only smoke checks cover toolbar startup/function plus representative blocked inline/eval script, remote script/image/fetch, form navigation, and a non-allowlisted local path. This is bounded defense-in-depth, not arbitrary-site protection or a full XSS review.
 
 ## Before a public beta
 
 - [x] Integrate maintained ad/tracker filtering using bundled EasyList and EasyPrivacy rules; include third-party notices and disclose the frozen snapshot.
 - [x] Verify source syntax and representative bundled-filter matches.
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
-- [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
-- [ ] Verify broader real-site compatibility and failure states across intended sites.
+- [x] Packaged Windows CI uses localhost-only fixtures to verify bounded `ERR_CONNECTION_REFUSED` and untrusted-certificate failure states, fixed error UI/codes, same-workspace/tab recovery by normal navigation and Reload, toolbar semantics, and absence of synthetic URL markers from captured app diagnostics. Certificate validation remains enabled.
+- [x] Packaged Windows smoke covers renderer assignment/link/form/meta-refresh attempts and HTTP redirects to representative unsupported schemes, verifies containment and sanitized errors, and recovers in the same workspace, tab, and WebContents to local HTTP.
+- [ ] Verify broader real-site compatibility and failure states across intended sites; localhost coverage does not establish DNS or general site compatibility.
+- [x] Provide an optional manual Windows workflow for sanitized public-hostname compatibility reports; third-party site checks remain outside required CI.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
-- [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.
-- [x] Workspace/tab controls support arrow-key navigation; tabs and close-active control have separate accessible names and no nested interactive elements.
+- [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces, active selection, paths, or filter exceptions; focused saved-URL checks also cover current object-format settings and query-free restart restoration.
+- [x] Packaged Windows local-fixture smoke checks representative toolbar semantics: non-empty button/input names, exactly one selected item and tab stop per workspace/open-tab tablist matching app state, Arrow/Home/End navigation, and intended focus after state-driven rerenders.
+- [x] Packaged Windows local-fixture smoke checks Ctrl+Plus, Ctrl+Minus, and Ctrl+0 page zoom from page and toolbar focus, visible tab-specific percentage text, polite atomic change-status DOM state without tab-switch announcements, 50%–300% bounds, reset feedback, and focus/active-page stability.
+- [x] Provide a privacy-safe manual Windows accessibility protocol for keyboard, visible focus, screen-reader semantics/announcements, Contrast themes, zoom layout, and error/crash live regions; this records only protocol availability, not test execution or conformance.
 - [ ] Verify migration from an actual prior release with existing user data and Chromium profile data.
-- [x] Configure weekly npm dependency-update proposals through GitHub Dependabot.
+- [x] Configure weekly npm dependency-update proposals and grouped GitHub Actions update proposals through GitHub Dependabot.
 - [x] Enable GitHub dependency vulnerability alerts, security update PRs, private vulnerability reporting, secret scanning, and push protection.
-- [ ] Define and prove supported Chromium/Electron update cadence, vulnerability response, and reviewed release process.
+- [x] CI does not persist the checkout token for dependency install or build scripts; the later artifact download receives a read-only token only in that step. This reduces build-chain credential exposure and is not runtime application hardening.
+- [x] Document bounded Electron/Chromium and npm security-update triage, candidate evidence, blocked-update handling, and build-withholding conditions; this adds no patch SLA or supported release line.
+- [x] Document owner-approved provisional operational targets for weekly alert/Electron review, severity-based runtime assessment and tested-candidate timing, and monthly moderate/build-chain review; these are not guaranteed SLAs or update delivery.
+- [ ] Define and prove a stable support line, guaranteed vulnerability-response commitments, signed update delivery, and reviewed release authority/process.
 - [ ] Sign the Windows package for distribution.
-- [x] CI smoke verifies Clear space deletes saved URLs, cookies, and local storage in an isolated profile.
-- [ ] Verify uninstall data-retention/deletion behavior with an existing profile.
-- [ ] Review data flows, accessibility, crash/log behavior, and site breakage.
+- [x] Packaged Windows localhost smoke verifies Clear space deletes saved URLs, cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic browser-managed OPFS entry in the selected partition while preserving workspace configuration and independently seeded cookies/site storage/service-worker registration/HTTP cache/OPFS data in a separate workspace partition. Shader cache and WebSQL remain unseeded by this bounded test; OPFS coverage does not establish operating-system remnant removal or secure erasure.
+- [x] Packaged Windows localhost smoke verifies representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx requests have an explicit denied permission state and bounded denial outcome before and after restart, after repeated requests, and in a separate workspace partition. Unsupported APIs/descriptors and timeouts fail separately; this is not a complete permission or browser-API matrix.
+- [x] Windows local-fixture smoke verifies a representative HTTP `_blank` popup becomes one Roomtrail tab without an extra native-window target, and representative `file:`/`mailto:` popup attempts create no tab, target, or fixture request.
+- [x] Packaged Windows local-fixture smoke force-crashes only the active page renderer through a command-line-gated test IPC, then verifies the browser process remains alive, only fixed `ERR_RENDERER_CRASHED` state/UI appears without raw termination fields, workspace/tab identity and toolbar semantics remain intact, and normal Reload restores the local page.
+- [x] Verify the built NSIS uninstaller removes installed executable and app archive files, retains representative pre-existing workspace configuration and profile data by default, and leaves a sibling AppData deletion-boundary sentinel unchanged on an isolated Windows runner; document that manual profile removal is required to delete it.
+- [x] Verify the opt-in filter-debug formatter omits URL credentials, ports, paths, queries, and fragments; document current crash-upload and CI diagnostic behavior.
+- [x] Unit-check page-suggested download filenames before they become native save-dialog defaults: strip path/traversal components, controls/newlines, Windows-invalid punctuation and trailing dots/spaces; fall back for empty/dot names and reserved Windows device basenames including extensions. This does not verify full download handling, file contents, or malware safety.
+- [x] Packaged Windows localhost smoke proves page-initiated download cancellation leaves no file, explicit command-line-gated acceptance writes only the bounded expected fixture at one contained owned-temp destination, hostile suggested paths cannot escape, and a completed fixture with the wrong digest leaves no destination or partial file. Normal operation retains the native save dialog; downloads remain outside workspace data and “Clear space.”
+- [ ] Review data flows, broad accessibility, broad crash/log behavior (including main process, toolbar renderer, GPU process, OS handling, repeated failures, and local crash artifacts), broad popup/scheme handling, and site breakage. The focused toolbar and page-zoom DOM smoke is not screen-reader or announcement-timing validation, contrast, full keyboard, or WCAG-compliance coverage.
 - [ ] Decide seller/support/refund model before accepting optional contributions or payments.
 
 ## Before broad release
@@ -40,3 +55,40 @@ Status: early community build; not ready for sensitive use or general release. T
 - [ ] Brand clearance and jurisdiction-appropriate terms/privacy disclosures.
 
 GPL licensing permits reuse and redistribution; it does not itself guarantee the software is private or secure.
+
+The public asset set pairs the installer with its exact Roomtrail source, lockfile,
+build scripts, upstream MPL package sources, Electron recipes/patches and pinned
+Chromium FFmpeg source (including generated codec configurations). Chromium-DEPS
+and Electron DEPS record the revision chain; this is not a full Chromium checkout.
+
+[Windows build evidence](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46970308179/job/143782777869)
+shows NSIS 3.0.4.1, nsis-resources 3.4.1 and `-XSetCompressor zlib` for the
+installer stub. Do not confuse the stub compressor with the app payload codec.
+The source bundle includes the installed templates, original builder debug output
+and a hash inventory of the builder cache. Cache presence alone does not prove
+a plugin was embedded. Before binary redistribution, map embedded third-party
+plugins and payload decompressor to the applicable notices and source revisions.
+Review Electron’s Windows codec configuration and any other covered libraries
+against the distributed binary; the Chromium credits alone do not identify flags.
+
+Inspect `codec-evidence.json` for the shipped DLL digest, recipe assignments
+and candidate Windows x64 headers, and `codec-runtime.json` for responses from
+that DLL's exported FFmpeg API. An unavailable export does not establish that a
+codec was disabled. Inspect `nsis-evidence.zip` for the actual installer and
+payload listings, plugin byte matches and any notices in the NSIS cache. Do
+not assign a source revision or license solely on the basis of a DLL filename.
+CI downloads the evaluation artifact and checks its four public files against
+the checksums, commit and source manifest before reporting success.
+
+## Publishing a free testing prerelease
+
+Use a reviewed release commit on main, not a PR merge ref. Run Windows build
+via workflow_dispatch at that revision. Only after the component review is
+complete and the workflow passes, download and extract its artifact. Compare
+the revision in RELEASE-NOTES.md to the release tag and verify every entry
+in SHA256SUMS.txt (PowerShell: Get-FileHash -Algorithm SHA256 <file>).
+Create a GitHub **prerelease** for that exact tag, use RELEASE-NOTES.md for
+the description, and attach all four files unchanged. Do not replace assets
+in-place: use another tag for another candidate. Check the versioned release
+URL and all assets in a signed-out browser. Until then direct testers to the
+public source ZIP in README, not an expiring Actions download.
