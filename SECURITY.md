@@ -4,7 +4,7 @@ Roomtrail is experimental, is not independently security-reviewed, and should no
 
 ## Navigation boundary
 
-Ordinary page tabs enforce a main-process top-level navigation allowlist for HTTP(S) and the exact local `about:blank` state. Renderer-initiated navigations and server redirects to other schemes are cancelled at the page WebContents; popup requests are separately denied or opened only as HTTP(S) tabs. Blocked schemes are not handed to external applications. Subframes and subresources retain Chromium’s normal web-platform behavior, and this boundary is not a substitute for site isolation or an independent security review.
+Ordinary page tabs enforce a main-process top-level navigation allowlist for HTTP(S) and the exact local `about:blank` state. Renderer-initiated navigations and server redirects to other schemes that reach Electron’s navigation events are cancelled at the page WebContents; popup requests are separately denied or opened only as HTTP(S) tabs. Blocked schemes are not handed to external applications. A page-assigned `javascript:` URL is same-document script execution rather than a cancellable top-level navigation; this policy does not restrict scripts a visited page can already run. Subframes and subresources retain Chromium’s normal web-platform behavior, and this boundary is not a substitute for site isolation or an independent security review.
 
 ## Reporting a vulnerability
 

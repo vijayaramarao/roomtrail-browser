@@ -145,13 +145,16 @@ const diagnostics = [];
     assert.match(active.url, /^http:\/\/127\.0\.0\.1:/, `${label}: unsupported target must not become active`);
     assert.ok(body.includes("ROOMTRAIL_SAFE_HTTP"), `${label}: existing HTTP content must remain`);
     assert.ok(!body.includes("ROOMTRAIL_LOCAL_SECRET"), `${label}: local-file content must not load`);
-    assert.equal(await page.evaluate("document.body.dataset.roomtrailJavascript || document.body.dataset.roomtrailRedirect || ''").catch(() => ""), "", `${label}: javascript URL payload must not execute`);
+    const scriptMarker = await page.evaluate("document.body.dataset.roomtrailJavascript || document.body.dataset.roomtrailRedirect || ''").catch(() => "");
+    assert.equal(scriptMarker, expected === "same-document-script" ? "ran" : "", `${label}: javascript behavior must match its explicit classification`);
     assert.equal(counts.sideEffect, beforeSideEffect, `${label}: blocked attempt must not reach fixture side effect`);
     assert.equal(targets.length, baselineTargetCount, `${label}: attempt must not create a tab or native window`);
     assert.ok(targets.some(item => item.id === initialPageTargetId), `${label}: WebContents target must remain`);
     assert.match(state.activeError || "ERR_PLATFORM_BLOCKED", /^ERR_[A-Z0-9_]+$/, `${label}: failure UI must contain only a sanitized code`);
-    const classification = state.activeError === "ERR_UNSUPPORTED_SCHEME" ? "app-enforced" : "platform-blocked";
-    if (expected !== "either") assert.equal(classification, expected, `${label}: enforcement classification`);
+    const classification = expected === "same-document-script"
+      ? "same-document-script"
+      : state.activeError === "ERR_UNSUPPORTED_SCHEME" ? "app-enforced" : "platform-blocked";
+    if (!['either', 'same-document-script'].includes(expected)) assert.equal(classification, expected, `${label}: enforcement classification`);
     classifications.push(`${label}=${classification}`);
     await recover(label.replace(/[^a-z0-9]+/gi, "-"));
   }
@@ -167,8 +170,8 @@ const diagnostics = [];
   await assertContained("custom-form", () => form("roomtrail-test://external/launch"), "app-enforced");
   const dataTarget = `data:text/html,<p>ROOMTRAIL_DATA_TARGET</p><img src="http://127.0.0.1:${server.address().port}/side-effect">`;
   await assertContained("data-meta-refresh", () => meta(dataTarget));
-  await assertContained("javascript-location", () => assignment("javascript:document.body.dataset.roomtrailJavascript='ran';void 0"));
-  assert.equal(await page.evaluate("document.body.dataset.roomtrailJavascript || ''"), "", "javascript URL must not execute after recovery");
+  await assertContained("javascript-location", () => assignment("javascript:document.body.dataset.roomtrailJavascript='ran';void 0"), "same-document-script");
+  assert.equal(await page.evaluate("document.body.dataset.roomtrailJavascript || ''"), "", "HTTP recovery must replace the page that ran the javascript URL");
 
   for (const [name, target] of [
     ["file", localFileURL],
