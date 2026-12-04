@@ -11,6 +11,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Local blank new tabs; searches only leave the app after user input.
 - [x] No analytics, telemetry, account, or sync code in the current build.
 - [x] Renderer sandboxing, context isolation, and web security enabled.
+- [x] Main-process page-tab policy contains unsupported top-level schemes and denies external-protocol popup handling.
 
 ## Before a public beta
 
@@ -18,6 +19,7 @@ Status: early community build; not ready for sensitive use or general release. T
 - [x] Verify source syntax and representative bundled-filter matches.
 - [x] Windows CI verifies packaged startup, tab-restoration privacy, legal notice contents, Clear space data deletion, tracker blocking, per-host pause/resume, workspace isolation, and NSIS install/upgrade/uninstall ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)).
 - [x] Windows CI verifies a representative real-site load (`example.com`) and surfaces a reserved-domain navigation failure.
+- [x] Packaged Windows smoke covers renderer attempts and HTTP redirects to representative unsupported schemes, verifies containment and sanitized errors, and recovers in the same tab to local HTTP.
 - [ ] Verify broader real-site compatibility and failure states across intended sites.
 - [x] CI verifies install 0.1.0 -> synthetic 0.1.1 upgrade -> uninstall on a clean hosted Windows runner.
 - [x] Windows smoke verifies legacy array-format workspace settings load and migrate without losing workspaces or filter exceptions.

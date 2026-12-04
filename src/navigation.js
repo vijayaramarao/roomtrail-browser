@@ -26,6 +26,10 @@ function isWebURL(value) {
   }
 }
 
+function isAllowedPageNavigation(value) {
+  return value === HOME_URL || isWebURL(value);
+}
+
 function hostnameOf(value) {
   try {
     return isWebURL(value) ? new URL(value).hostname.toLowerCase().replace(/\.$/, "") : "";
@@ -34,4 +38,4 @@ function hostnameOf(value) {
   }
 }
 
-module.exports = { normalizedURL, isWebURL, hostnameOf };
+module.exports = { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf };

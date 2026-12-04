@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const { spawn, execFileSync } = require("node:child_process");
+const { pathToFileURL } = require("node:url");
+
+const appPath = path.resolve(process.argv[2] || "");
+if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
+
+const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-navigation-smoke-"));
+const localFixture = path.join(userDataDir, "local-secret.html");
+fs.writeFileSync(localFixture, "<!doctype html><title>LOCAL FILE LOADED</title><p>ROOMTRAIL_LOCAL_SECRET</p>");
+const localFileURL = pathToFileURL(localFixture).href;
+const counts = { safe: 0, sideEffect: 0 };
+const server = http.createServer((req, res) => {
+  const requestURL = new URL(req.url, "http://127.0.0.1");
+  if (requestURL.pathname === "/redirect") {
+    res.writeHead(302, { location: requestURL.searchParams.get("target") || "/safe" });
+    res.end();
+    return;
+  }
+  if (requestURL.pathname === "/side-effect") counts.sideEffect++;
+  else counts.safe++;
+  res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+  res.end(`<!doctype html><title>Navigation fixture</title><main id="fixture">ROOMTRAIL_SAFE_HTTP</main>`);
+});
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function freePort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.listen(0, "127.0.0.1", resolve).once("error", reject));
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  return port;
+}
+async function waitFor(check, description, child, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (child?.exitCode !== null) throw new Error(`Roomtrail exited early (code ${child.exitCode}) while waiting for ${description}`);
+    const value = await check();
+    if (value) return value;
+    await delay(200);
+  }
+  throw new Error(`Timed out waiting for ${description}`);
+}
+async function targetList(debugPort) {
+  const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+  return response?.ok ? response.json() : [];
+}
+async function cdpFor(target) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  const pending = new Map();
+  let nextId = 1;
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  });
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  return {
+    command(method, params = {}) {
+      const id = nextId++;
+      const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+      socket.send(JSON.stringify({ id, method, params }));
+      return result;
+    },
+    evaluate(expression) {
+      return this.command("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }).then(response => {
+        if (response.exceptionDetails) throw new Error(response.exceptionDetails.text);
+        return response.result?.value;
+      });
+    },
+    close() { socket.close(); }
+  };
+}
+
+let app;
+let toolbar;
+let page;
+const diagnostics = [];
+(async () => {
+  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
+  const debugPort = await freePort();
+  app = spawn(appPath, [
+    `--remote-debugging-port=${debugPort}`,
+    "--no-proxy-server",
+    `--user-data-dir=${userDataDir}`
+  ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
+
+  const toolbarTarget = await waitFor(async () =>
+    (await targetList(debugPort)).find(item => item.type === "page" && item.title === "Roomtrail"),
+  "the Roomtrail toolbar", app, 25000);
+  toolbar = await cdpFor(toolbarTarget);
+  await waitFor(() => toolbar.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
+
+  const safeURL = `http://127.0.0.1:${server.address().port}/safe`;
+  assert.equal(await toolbar.evaluate(`window.browserAPI.navigate(${JSON.stringify(safeURL)})`), true);
+  const pageTarget = await waitFor(async () =>
+    (await targetList(debugPort)).find(item => item.type === "page" && item.url === safeURL),
+  "the HTTP fixture tab", app);
+  page = await cdpFor(pageTarget);
+  await waitFor(() => page.evaluate("document.body?.textContent.includes('ROOMTRAIL_SAFE_HTTP')").catch(() => false), "fixture content", app);
+
+  const initialState = await toolbar.evaluate("window.browserAPI.state()");
+  const tabId = initialState.tabs.find(item => item.active).id;
+  const workspaceId = initialState.activeWorkspaceId;
+  const initialPageTargetId = pageTarget.id;
+  const baselineTargetCount = (await targetList(debugPort)).length;
+  const classifications = [];
+
+  async function recover(label) {
+    assert.equal(await toolbar.evaluate(`window.browserAPI.navigate(${JSON.stringify(safeURL + "?" + label)})`), true);
+    await waitFor(async () => {
+      const state = await toolbar.evaluate("window.browserAPI.state()");
+      return state.activeUrl.startsWith(safeURL) && state.activeError === "";
+    }, `HTTP recovery after ${label}`, app);
+    const replacement = (await targetList(debugPort)).find(item => item.id === initialPageTargetId);
+    assert.ok(replacement, "valid same-tab HTTP recovery must preserve the WebContents target");
+    page.close();
+    page = await cdpFor(replacement);
+  }
+
+  async function assertContained(label, trigger, expected = "either") {
+    const beforeSideEffect = counts.sideEffect;
+    await trigger();
+    await delay(900);
+    const state = await toolbar.evaluate("window.browserAPI.state()");
+    const active = state.tabs.find(item => item.active);
+    const body = await page.evaluate("document.body?.textContent || ''").catch(() => "");
+    const targets = await targetList(debugPort);
+    assert.equal(active.id, tabId, `${label}: tab identity must be preserved`);
+    assert.equal(state.activeWorkspaceId, workspaceId, `${label}: workspace identity must be preserved`);
+    assert.match(active.url, /^http:\/\/127\.0\.0\.1:/, `${label}: unsupported target must not become active`);
+    assert.ok(body.includes("ROOMTRAIL_SAFE_HTTP"), `${label}: existing HTTP content must remain`);
+    assert.ok(!body.includes("ROOMTRAIL_LOCAL_SECRET"), `${label}: local-file content must not load`);
+    assert.equal(await page.evaluate("document.body.dataset.roomtrailJavascript || document.body.dataset.roomtrailRedirect || ''").catch(() => ""), "", `${label}: javascript URL payload must not execute`);
+    assert.equal(counts.sideEffect, beforeSideEffect, `${label}: blocked attempt must not reach fixture side effect`);
+    assert.equal(targets.length, baselineTargetCount, `${label}: attempt must not create a tab or native window`);
+    assert.ok(targets.some(item => item.id === initialPageTargetId), `${label}: WebContents target must remain`);
+    assert.match(state.activeError || "ERR_PLATFORM_BLOCKED", /^ERR_[A-Z0-9_]+$/, `${label}: failure UI must contain only a sanitized code`);
+    const classification = state.activeError === "ERR_UNSUPPORTED_SCHEME" ? "app-enforced" : "platform-blocked";
+    if (expected !== "either") assert.equal(classification, expected, `${label}: enforcement classification`);
+    classifications.push(`${label}=${classification}`);
+    await recover(label.replace(/[^a-z0-9]+/gi, "-"));
+  }
+
+  const assignment = target => page.evaluate(`location.assign(${JSON.stringify(target)})`).catch(() => undefined);
+  const click = target => page.evaluate(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(target)}; a.textContent = "go"; document.body.append(a); a.click(); })()`).catch(() => undefined);
+  const form = target => page.evaluate(`(() => { const f = document.createElement("form"); f.action = ${JSON.stringify(target)}; f.method = "get"; document.body.append(f); f.submit(); })()`).catch(() => undefined);
+  const meta = target => page.evaluate(`(() => { const m = document.createElement("meta"); m.httpEquiv = "refresh"; m.content = "0;url=" + ${JSON.stringify(target)}; document.head.append(m); })()`).catch(() => undefined);
+  const redirect = target => assignment(`http://127.0.0.1:${server.address().port}/redirect?target=${encodeURIComponent(target)}`);
+
+  await assertContained("file-location", () => assignment(localFileURL));
+  await assertContained("mailto-link", () => click("mailto:roomtrail@example.invalid"), "app-enforced");
+  await assertContained("custom-form", () => form("roomtrail-test://external/launch"), "app-enforced");
+  const dataTarget = `data:text/html,<p>ROOMTRAIL_DATA_TARGET</p><img src="http://127.0.0.1:${server.address().port}/side-effect">`;
+  await assertContained("data-meta-refresh", () => meta(dataTarget));
+  await assertContained("javascript-location", () => assignment("javascript:document.body.dataset.roomtrailJavascript='ran';void 0"));
+  assert.equal(await page.evaluate("document.body.dataset.roomtrailJavascript || ''"), "", "javascript URL must not execute after recovery");
+
+  for (const [name, target] of [
+    ["file", localFileURL],
+    ["mailto", "mailto:roomtrail@example.invalid"],
+    ["data", dataTarget],
+    ["javascript", "javascript:document.body.dataset.roomtrailRedirect='ran'"],
+    ["custom", "roomtrail-test://external/redirect"]
+  ]) {
+    await assertContained(`redirect-${name}`, () => redirect(target));
+  }
+  assert.equal(await page.evaluate("document.body.dataset.roomtrailRedirect || ''"), "", "javascript redirect must not execute");
+  assert.equal(counts.sideEffect, 0, "unsupported navigation must not cause the fixture side effect");
+
+  process.stdout.write(`Navigation policy passed: ${classifications.join(", ")}; valid HTTP recovery preserved tab/workspace/WebContents identity.\n`);
+})().catch(error => {
+  process.stderr.write(`${error.stack || error}\n`);
+  if (diagnostics.length) process.stderr.write(diagnostics.join(""));
+  process.exitCode = 1;
+}).finally(() => {
+  toolbar?.close();
+  page?.close();
+  server.close();
+  if (app && app.exitCode === null) {
+    try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  }
+  try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+});
