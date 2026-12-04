@@ -5,6 +5,10 @@ const MAX_WORKSPACES = 8;
 const MAX_WORKSPACE_NAME_LENGTH = 32;
 const MAX_WORKSPACE_FILE_BYTES = 1024 * 1024;
 
+function temporaryWorkspaceSettingsFile(file) {
+  return `${file}.tmp`;
+}
+
 function settingsError(code, message, cause) {
   const error = new Error(message, cause ? { cause } : undefined);
   error.code = code;
@@ -44,6 +48,57 @@ function readWorkspaceSettings(file, io = fs) {
   }
 }
 
+function removeTemporaryWorkspaceSettings(file, io = fs) {
+  try { io.rmSync(temporaryWorkspaceSettingsFile(file), { force: true }); }
+  catch {}
+}
+
+function loadWorkspaceSettings(file, io = fs) {
+  try {
+    const settings = readWorkspaceSettings(file, io);
+    // A valid primary file is the committed value. Any temp file is from an
+    // interrupted, uncommitted save and must not override it.
+    removeTemporaryWorkspaceSettings(file, io);
+    return settings;
+  } catch (primaryError) {
+    const temporary = temporaryWorkspaceSettingsFile(file);
+    try {
+      const settings = readWorkspaceSettings(temporary, io);
+      io.renameSync(temporary, file);
+      return settings;
+    } catch {
+      removeTemporaryWorkspaceSettings(file, io);
+      throw primaryError;
+    }
+  }
+}
+
+function writeWorkspaceSettings(file, settings, io = fs) {
+  const temporary = temporaryWorkspaceSettingsFile(file);
+  const bytes = Buffer.from(JSON.stringify(settings, null, 2));
+  let descriptor;
+  io.mkdirSync(require("node:path").dirname(file), { recursive: true });
+  removeTemporaryWorkspaceSettings(file, io);
+  try {
+    descriptor = io.openSync(temporary, "wx", 0o600);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = io.writeSync(descriptor, bytes, offset, bytes.length - offset, null);
+      if (count <= 0) throw settingsError("ERR_ROOMTRAIL_WORKSPACE_SETTINGS_WRITE_STALLED", "Workspace settings write made no progress");
+      offset += count;
+    }
+    io.fsyncSync(descriptor);
+    io.closeSync(descriptor);
+    descriptor = undefined;
+    io.renameSync(temporary, file);
+  } finally {
+    if (descriptor !== undefined) {
+      try { io.closeSync(descriptor); } catch {}
+    }
+    removeTemporaryWorkspaceSettings(file, io);
+  }
+}
+
 function isWorkspaceRecord(value) {
   return value && typeof value === "object"
     && typeof value.name === "string"
@@ -79,6 +134,9 @@ module.exports = {
   MAX_WORKSPACES,
   MAX_WORKSPACE_NAME_LENGTH,
   MAX_WORKSPACE_FILE_BYTES,
+  loadWorkspaceSettings,
   normalizeWorkspaceRecords,
-  readWorkspaceSettings
+  readWorkspaceSettings,
+  temporaryWorkspaceSettingsFile,
+  writeWorkspaceSettings
 };
