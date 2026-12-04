@@ -173,7 +173,18 @@ byId("end-workspace").addEventListener("click", async () => {
   const workspace = latest?.workspaces.find(w => w.id === latest.activeWorkspaceId);
   if (!workspace) return;
   const confirmed = window.confirm("Clear cookies, cache, site storage, and saved tab addresses for “" + workspace.name + "”? This signs sites out in this workspace. Other workspaces are not affected.");
-  if (confirmed) await window.browserAPI.endWorkspace();
+  if (confirmed) {
+    const cleared = await window.browserAPI.endWorkspace();
+    const notice = byId("notice");
+    notice.textContent = cleared ? "Workspace browsing data cleared." : "Workspace data could not be fully cleared. Try again.";
+    if (cleared) {
+      delete notice.dataset.kind;
+      notice.setAttribute("role", "status");
+    } else {
+      notice.dataset.kind = "error";
+      notice.setAttribute("role", "alert");
+    }
+  }
 });
 document.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey)) return;
