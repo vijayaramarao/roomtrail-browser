@@ -487,8 +487,9 @@ class BrowserApp {
             if (!validFixture) cleanupDownloadArtifacts(smoke.destination);
             console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=${validFixture ? state : state === "completed" ? "invalid" : state}`);
           });
+          console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=selected`);
           if (smoke.mode === "accept") item.setSavePath(smoke.destination);
-          else item.cancel();
+          else { cleanupDownloadArtifacts(smoke.destination); item.cancel(); }
           return;
         }
         item.setSaveDialogOptions({

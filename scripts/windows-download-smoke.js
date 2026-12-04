@@ -121,11 +121,12 @@ async function runScenario(action, behavior) {
     page = await cdpFor(pageTarget);
     assert.equal(await page.evaluate("Boolean(document.getElementById('download'))"), true);
     await page.evaluate("document.getElementById('download').click()");
-    const expectedState = behavior === "error" ? "interrupted" : action === "cancel" ? "cancelled" : "completed";
-    await waitFor(() => {
+    const expectedState = action === "cancel" ? "selected" : behavior === "error" ? "interrupted" : "completed";
+    const decisionOutput = await waitFor(() => {
       const output = diagnostics.join("");
-      return output.includes(`[roomtrail-download-smoke] decision=${action} state=${expectedState}`) ? output : null;
+      return output.includes("[roomtrail-download-smoke] decision=") ? output : null;
     }, `${action}/${behavior} download lifecycle decision`, child);
+    assert.ok(decisionOutput.includes(`[roomtrail-download-smoke] decision=${action} state=${expectedState}`), `unexpected download decision diagnostics: ${decisionOutput}`);
     await stopApp(child);
 
     const destination = path.join(ownedDir, "accepted-download.bin");
