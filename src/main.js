@@ -146,7 +146,8 @@ function loadWorkspaces() {
   return { workspaces: defaults, activeWorkspaceId: defaults[0].id };
 }
 function saveWorkspaces(list, activeWorkspaceId) {
-  writeWorkspaceSettings(dataFile(), { activeWorkspaceId, workspaces: list });
+  const workspaces = normalizeWorkspaceRecords(list, activeWorkspaceId).workspaces;
+  writeWorkspaceSettings(dataFile(), { activeWorkspaceId, workspaces });
 }
 class BrowserApp {
   constructor() {
