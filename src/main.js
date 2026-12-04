@@ -159,6 +159,7 @@ class BrowserApp {
     this.tabs = [];
     this.activeTabId = null;
     this.downloadSessions = new Set();
+    this.clearingWorkspaceIds = new Set();
     this.downloadSmokeHook = loadDownloadSmokeHook();
     this.legalWindow = null;
     this.window = new BaseWindow({
@@ -428,7 +429,8 @@ class BrowserApp {
   }
   async createTab(target = HOME_URL, { activate = true, pendingUrl = "" } = {}) {
     const workspace = this.activeWorkspace();
-    if (!workspace || !hasWorkspaceTabCapacity(this.tabs, workspace.id)) return null;
+    if (!workspace || this.clearingWorkspaceIds.has(workspace.id)
+      || !hasWorkspaceTabCapacity(this.tabs, workspace.id)) return null;
     const view = new WebContentsView({
       webPreferences: {
         partition: workspace.partition,
@@ -544,7 +546,7 @@ class BrowserApp {
     this.sendState();
   }
   async switchWorkspace(id) {
-    if (!this.workspaces.some(w => w.id === id)) return;
+    if (this.clearingWorkspaceIds.has(id) || !this.workspaces.some(w => w.id === id)) return false;
     const previous = this.activeWorkspace();
     if (previous) previous.lastActiveTabId = this.activeTabId;
     this.activeWorkspaceId = id;
@@ -556,6 +558,7 @@ class BrowserApp {
     this.layout();
     this.saveState();
     this.sendState();
+    return true;
   }
   async closeTab(id = this.activeTabId) {
     const i = this.tabs.findIndex(t => t.id === id && t.workspaceId === this.activeWorkspaceId);
@@ -574,24 +577,36 @@ class BrowserApp {
   }
   async endWorkspace() {
     const workspace = this.activeWorkspace();
-    if (!workspace || !isWorkspacePartition(workspace.partition)
+    if (!workspace || this.clearingWorkspaceIds.has(workspace.id)
+      || !isWorkspacePartition(workspace.partition)
       || this.workspaces.some(item => item !== workspace && item.partition === workspace.partition)) return false;
-    const closing = this.tabs.filter(t => t.workspaceId === workspace.id);
-    this.tabs = this.tabs.filter(t => t.workspaceId !== workspace.id);
-    for (const tab of closing) {
-      this.markTabForDestruction(tab);
-      this.window.contentView.removeChildView(tab.view);
-      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+    this.clearingWorkspaceIds.add(workspace.id);
+    let cleared = false;
+    try {
+      const closing = this.tabs.filter(t => t.workspaceId === workspace.id);
+      this.tabs = this.tabs.filter(t => t.workspaceId !== workspace.id);
+      for (const tab of closing) {
+        this.markTabForDestruction(tab);
+        this.window.contentView.removeChildView(tab.view);
+        if (!tab.view.webContents.isDestroyed()) tab.view.webContents.destroy();
+      }
+      workspace.savedTabs = [];
+      workspace.selectedTab = 0;
+      saveWorkspaces(this.workspaces, this.activeWorkspaceId);
+      this.sendState();
+      const ses = session.fromPartition(workspace.partition);
+      await ses.clearStorageData({ storages: WORKSPACE_STORAGE_TYPES });
+      await ses.clearCache();
+      cleared = true;
+    } catch {
+      console.error("Roomtrail could not clear workspace data.");
+    } finally {
+      this.clearingWorkspaceIds.delete(workspace.id);
+      if (this.activeWorkspaceId === workspace.id && !this.visibleTabs().length) await this.createTab(HOME_URL);
+      this.saveState();
+      this.sendState();
     }
-    const ses = session.fromPartition(workspace.partition);
-    await ses.clearStorageData({ storages: WORKSPACE_STORAGE_TYPES });
-    await ses.clearCache();
-    workspace.savedTabs = [];
-    workspace.selectedTab = 0;
-    await this.createTab(HOME_URL);
-    this.saveState();
-    this.sendState();
-    return true;
+    return cleared;
   }
   dispose() {
     this.saveState();
