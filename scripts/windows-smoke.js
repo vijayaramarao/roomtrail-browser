@@ -1247,6 +1247,31 @@ async function stopApp(child) {
   }, "normal Reload to recover the same local page after a repeated crash", app);
   await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "repeated successful recovery to clear the crash UI", app);
   await assertToolbarSemantics(cdp);
+
+  const stateBeforeToolbarCrash = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.every(tab => tab.loading === false) ? current : null;
+  }, "the active page to finish loading before the toolbar crash", app);
+  assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashToolbar()"), true, "the explicitly enabled smoke action should crash the toolbar renderer");
+  cdp.close();
+  cdp = null;
+  cdp = await waitFor(async () => {
+    const response = await fetch("http://127.0.0.1:" + debugPort + "/json/list").catch(() => null);
+    if (!response?.ok) return null;
+    const recoveredTarget = (await response.json()).find(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html");
+    if (!recoveredTarget) return null;
+    const candidate = await cdpFor(recoveredTarget).catch(() => null);
+    if (!candidate) return null;
+    if (await candidate.evaluate("Boolean(window.browserAPI)").catch(() => false)) return candidate;
+    candidate.close();
+    return null;
+  }, "the automatically recovered Roomtrail toolbar", app, 25000);
+  const stateAfterToolbarCrash = await cdp.evaluate("window.browserAPI.state()");
+  assert.deepEqual(stateAfterToolbarCrash, stateBeforeToolbarCrash, "toolbar renderer recovery should preserve bounded browser state");
+  assert.equal(app.exitCode, null, "the browser process should stay alive after the toolbar renderer crash");
+  assert.equal(await clearCdp.evaluate("location.pathname"), "/crash-privacy", "toolbar recovery should preserve the active page renderer");
+  await assertToolbarSemantics(cdp);
+  assert.equal(await cdp.evaluate("document.getElementById('address-form') !== null"), true, "the recovered toolbar should remain functional");
   cdp.close();
   cdp = null;
   clearCdp?.close();
@@ -1256,7 +1281,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; bounded crash evidence inside the retained isolated profile is inventoried.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; one smoke-only toolbar renderer crash triggers one loop-bounded automatic toolbar reload while preserving browser/page state and semantics; bounded crash evidence inside the retained isolated profile is inventoried.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));

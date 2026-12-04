@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("browserAPI", {
   state: () => ipcRenderer.invoke("browser:state"),
   smokeKeyboardShortcut: (target, shortcut) => ipcRenderer.invoke("browser:smoke-keyboard-shortcut", target, shortcut),
   smokeCrashActivePage: () => ipcRenderer.invoke("browser:smoke-crash-active-page"),
+  smokeCrashToolbar: () => ipcRenderer.invoke("browser:smoke-crash-toolbar"),
   openLegal: () => ipcRenderer.invoke("browser:open-legal"),
   navigate: value => ipcRenderer.invoke("browser:navigate", value),
   newTab: value => ipcRenderer.invoke("browser:new-tab", value),
