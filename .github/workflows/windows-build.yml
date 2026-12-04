@@ -33,8 +33,6 @@ jobs:
       - name: Check privacy behavior
         run: npm run check:privacy
       - name: Build unsigned installer
-        env:
-          DEBUG: electron-builder
         run: npm run dist:win
       - name: Check page-initiated navigation scheme policy
         run: node scripts/windows-navigation-smoke.js release/win-unpacked/Roomtrail.exe

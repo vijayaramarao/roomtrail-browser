@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { ElectronBlocker } = require("@ghostery/adblocker-electron");
-const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
+const { normalizedURL, isWebURL, isAllowedPageNavigation, isAllowedSubframeNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
 const { pageURLState, sanitizePageTitle, sanitizePageURL } = require("./page-metadata");
@@ -481,10 +481,13 @@ class BrowserApp {
     });
     const enforcePageNavigationPolicy = (event, details) => {
       const url = typeof details === "string" ? details : details?.url;
-      if (details?.isMainFrame === false || isAllowedPageNavigation(url)) return;
+      const isMainFrame = details?.isMainFrame !== false;
+      if (isMainFrame ? isAllowedPageNavigation(url) : isAllowedSubframeNavigation(url)) return;
       event.preventDefault();
-      tab.error = "ERR_UNSUPPORTED_SCHEME";
-      this.sendState();
+      if (isMainFrame) {
+        tab.error = "ERR_UNSUPPORTED_SCHEME";
+        this.sendState();
+      }
     };
     view.webContents.on("will-frame-navigate", enforcePageNavigationPolicy);
     view.webContents.on("will-navigate", enforcePageNavigationPolicy);

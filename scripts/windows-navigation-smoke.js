@@ -159,6 +159,34 @@ const diagnostics = [];
     await recover(label.replace(/[^a-z0-9]+/gi, "-"));
   }
 
+  async function assertSubframeContained(label, target) {
+    const beforeSideEffect = counts.sideEffect;
+    const targetsBefore = await targetList(debugPort);
+    await page.evaluate(`new Promise(resolve => {
+      document.getElementById("roomtrail-subframe")?.remove();
+      const frame = document.createElement("iframe");
+      frame.id = "roomtrail-subframe";
+      frame.addEventListener("load", () => resolve("load"), { once: true });
+      document.body.append(frame);
+      frame.src = ${JSON.stringify(target)};
+      setTimeout(() => resolve("timeout"), 600);
+    })`).catch(() => undefined);
+    await delay(500);
+    const state = await toolbar.evaluate("window.browserAPI.state()");
+    const active = state.tabs.find(item => item.active);
+    const frameText = await page.evaluate(`(() => {
+      try { return document.getElementById("roomtrail-subframe")?.contentDocument?.body?.textContent || ""; }
+      catch { return ""; }
+    })()`);
+    assert.equal(active.id, tabId, `${label}: subframe attempt must preserve tab identity`);
+    assert.equal(state.activeWorkspaceId, workspaceId, `${label}: subframe attempt must preserve workspace identity`);
+    assert.equal(state.activeError, "", `${label}: a blocked subframe must not replace top-level error state`);
+    assert.ok(!frameText.includes("ROOMTRAIL_LOCAL_SECRET"), `${label}: subframe must not load local-file content`);
+    assert.equal(counts.sideEffect, beforeSideEffect, `${label}: subframe attempt must not reach fixture side effect`);
+    assert.deepEqual((await targetList(debugPort)).map(item => item.id).sort(), targetsBefore.map(item => item.id).sort(), `${label}: subframe attempt must not create a target or native window`);
+    await page.evaluate("document.getElementById('roomtrail-subframe')?.remove()");
+  }
+
   const assignment = target => page.evaluate(`location.assign(${JSON.stringify(target)})`).catch(() => undefined);
   const click = target => page.evaluate(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(target)}; a.textContent = "go"; document.body.append(a); a.click(); })()`).catch(() => undefined);
   const form = target => page.evaluate(`(() => { const f = document.createElement("form"); f.action = ${JSON.stringify(target)}; f.method = "get"; document.body.append(f); f.submit(); })()`).catch(() => undefined);
@@ -195,7 +223,47 @@ const diagnostics = [];
   assert.equal(await page.evaluate("document.body.dataset.roomtrailRedirect || ''"), "", "javascript redirect must not execute");
   assert.equal(counts.sideEffect, 0, "unsupported navigation must not cause the fixture side effect");
 
-  process.stdout.write(`Navigation policy passed: ${classifications.join(", ")}; valid HTTP recovery preserved tab/workspace/WebContents identity.\n`);
+  const compatibleFrames = await page.evaluate(`(async () => {
+    const load = (kind, value, marker) => new Promise(resolve => {
+      const frame = document.createElement("iframe");
+      const receive = event => {
+        if (event.source !== frame.contentWindow || event.data !== marker) return;
+        window.removeEventListener("message", receive);
+        resolve(marker);
+      };
+      window.addEventListener("message", receive);
+      if (kind === "srcdoc") frame.srcdoc = value;
+      else frame.src = value;
+      document.body.append(frame);
+      setTimeout(() => {
+        window.removeEventListener("message", receive);
+        resolve("");
+      }, 1500);
+    });
+    const data = await load("src", "data:text/html,<script>parent.postMessage('ROOMTRAIL_DATA_FRAME','*')</" + "script>", "ROOMTRAIL_DATA_FRAME");
+    const srcdoc = await load("srcdoc", "<script>parent.postMessage('ROOMTRAIL_SRCDOC_FRAME','*')</" + "script>", "ROOMTRAIL_SRCDOC_FRAME");
+    const blobUrl = URL.createObjectURL(new Blob(["<script>parent.postMessage('ROOMTRAIL_BLOB_FRAME','*')</" + "script>"], { type: "text/html" }));
+    const blob = await load("src", blobUrl, "ROOMTRAIL_BLOB_FRAME");
+    URL.revokeObjectURL(blobUrl);
+    return { data, srcdoc, blob };
+  })()`);
+  assert.deepEqual(compatibleFrames, { data: "ROOMTRAIL_DATA_FRAME", srcdoc: "ROOMTRAIL_SRCDOC_FRAME", blob: "ROOMTRAIL_BLOB_FRAME" }, "compatible data, srcdoc, and blob subframes must still load");
+
+  for (const [name, target] of [
+    ["file", localFileURL],
+    ["mailto", "mailto:roomtrail@example.invalid"],
+    ["tel", "tel:+61000000000"],
+    ["sms", "sms:+61000000000?body=roomtrail-subframe-smoke"],
+    ["intent", "intent://roomtrail-subframe-smoke/#Intent;scheme=https;end"],
+    ["settings", "ms-settings:privacy"],
+    ["ftp", "ftp://127.0.0.1/roomtrail-subframe-smoke"],
+    ["custom", "roomtrail-test://external/subframe"],
+    ["redirect-custom", `http://127.0.0.1:${server.address().port}/redirect?target=${encodeURIComponent("roomtrail-test://external/subframe-redirect")}`]
+  ]) {
+    await assertSubframeContained(`subframe-${name}`, target);
+  }
+
+  process.stdout.write(`Navigation policy passed: ${classifications.join(", ")}; valid HTTP recovery preserved tab/workspace/WebContents identity; compatible local subframes loaded and unsupported subframe schemes were contained.\n`);
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
