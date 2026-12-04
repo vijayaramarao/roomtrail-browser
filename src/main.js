@@ -9,6 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
+const { sanitizePageTitle } = require("./page-metadata");
 const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normalizeWorkspaceRecords, toggleUnprotectedSite, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
@@ -194,7 +195,7 @@ class BrowserApp {
     catch { return tab.lastUrl || HOME_URL; }
   }
   tabTitle(tab) {
-    try { return tab?.view.webContents.getTitle() || ""; }
+    try { return sanitizePageTitle(tab?.view.webContents.getTitle()); }
     catch { return ""; }
   }
   tabLoading(tab) {
