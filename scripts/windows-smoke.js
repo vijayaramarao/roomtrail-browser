@@ -1248,7 +1248,10 @@ async function stopApp(child) {
   await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "repeated successful recovery to clear the crash UI", app);
   await assertToolbarSemantics(cdp);
 
-  const stateBeforeToolbarCrash = await cdp.evaluate("window.browserAPI.state()");
+  const stateBeforeToolbarCrash = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.every(tab => tab.loading === false) ? current : null;
+  }, "the active page to finish loading before the toolbar crash", app);
   assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashToolbar()"), true, "the explicitly enabled smoke action should crash the toolbar renderer");
   cdp.close();
   cdp = null;
