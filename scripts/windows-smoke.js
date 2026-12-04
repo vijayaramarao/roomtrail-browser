@@ -885,11 +885,18 @@ async function stopApp(child) {
   const targetsBeforeUnsupported = await pageTargets(debugPort);
   const tabsBeforeUnsupported = (await cdp.evaluate("window.browserAPI.state()")).tabs.length;
   const metricsBeforeUnsupported = await metrics();
-  const unsupportedResults = await pageCdp.evaluate(`[
-    window.open("file:///C:/roomtrail-popup-smoke-does-not-exist.txt", "_blank") === null,
-    window.open("mailto:roomtrail-popup-smoke@example.invalid", "_blank") === null
-  ]`);
-  assert.deepEqual(unsupportedResults, [true, true], "denied file: and mailto: popup requests should return null");
+  const unsupportedPopupTargets = [
+    "file:///C:/roomtrail-popup-smoke-does-not-exist.txt",
+    "mailto:roomtrail-popup-smoke@example.invalid",
+    "tel:+61000000000",
+    "sms:+61000000000?body=roomtrail-popup-smoke",
+    "intent://roomtrail-popup-smoke/#Intent;scheme=https;end",
+    "ms-settings:privacy",
+    "ftp://127.0.0.1/roomtrail-popup-smoke",
+    "roomtrail-test://external/popup"
+  ];
+  const unsupportedResults = await pageCdp.evaluate(`${JSON.stringify(unsupportedPopupTargets)}.map(target => window.open(target, "_blank") === null)`);
+  assert.deepEqual(unsupportedResults, unsupportedPopupTargets.map(() => true), "denied unsupported popup schemes should return null");
   await pageCdp.evaluate("fetch('/metrics', { cache: 'no-store' }).then(response => response.json())");
   assert.equal((await cdp.evaluate("window.browserAPI.state()")).tabs.length, tabsBeforeUnsupported, "unsupported popup schemes must not create Roomtrail tabs");
   assert.deepEqual((await pageTargets(debugPort)).map(item => item.id).sort(), targetsBeforeUnsupported.map(item => item.id).sort(), "unsupported popup schemes must not create page or native-window targets");
