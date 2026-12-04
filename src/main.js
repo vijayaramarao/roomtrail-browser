@@ -9,6 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
+const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 
 const emitWarning = process.emitWarning.bind(process);
 process.emitWarning = (warning, ...args) => {
@@ -31,6 +32,7 @@ const TOOLBAR_RESOURCES = new Map([
 protocol.registerSchemesAsPrivileged([{ scheme: TOOLBAR_SCHEME, privileges: { standard: true, secure: true, codeCache: true } }]);
 const dataFile = () => path.join(app.getPath("userData"), "workspaces.json");
 const newId = () => crypto.randomUUID();
+const newWorkspacePartition = () => "persist:space_" + newId().replaceAll("-", "");
 const GHOSTERY_IPC_PREFIX = "@ghostery/adblocker/";
 const ghosteryIPCHandlersRegistered = new Set();
 const WORKSPACE_STORAGE_TYPES = [
@@ -103,12 +105,9 @@ function loadWorkspaces() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
-    const partitions = new Set();
-    const valid = Array.isArray(list) ? list.filter(w => {
-      if (typeof w?.id !== "string" || typeof w?.name !== "string" || !isWorkspacePartition(w?.partition) || partitions.has(w.partition)) return false;
-      partitions.add(w.partition);
-      return true;
-    }).map(w => ({
+    const valid = Array.isArray(list) ? list.filter(w =>
+      typeof w?.id === "string" && typeof w?.name === "string" && typeof w?.partition === "string"
+    ).map(w => ({
       ...w,
       unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
       restoreTabs: w.restoreTabs === true,
@@ -116,21 +115,22 @@ function loadWorkspaces() {
       selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
     })) : [];
     if (valid.length) {
-      const activeWorkspaceId = !Array.isArray(parsed) && valid.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : valid[0].id;
-      const normalized = { activeWorkspaceId, workspaces: valid };
-      const needsRewrite = Array.isArray(parsed) || JSON.stringify(parsed) !== JSON.stringify(normalized);
+      const repaired = normalizeWorkspacePartitions(valid, newWorkspacePartition);
+      const activeWorkspaceId = !Array.isArray(parsed) && repaired.workspaces.some(w => w.id === parsed.activeWorkspaceId) ? parsed.activeWorkspaceId : repaired.workspaces[0].id;
+      const normalized = { activeWorkspaceId, workspaces: repaired.workspaces };
+      const needsRewrite = Array.isArray(parsed) || repaired.changed || JSON.stringify(parsed) !== JSON.stringify(normalized);
       if (needsRewrite) {
         // Rewrite legacy/current settings immediately so sensitive URL components
         // do not remain on disk until a later user action happens to save state.
-        try { saveWorkspaces(valid, activeWorkspaceId); }
-        catch { console.error("[roomtrail] Could not rewrite sanitized workspace settings; sensitive URL components may remain on disk until a later save or restart."); }
+        try { saveWorkspaces(repaired.workspaces, activeWorkspaceId); }
+        catch { console.error("[roomtrail] Could not rewrite repaired workspace settings; partition repairs or sanitized URLs may not persist until a later save or restart."); }
       }
       return normalized;
     }
   } catch {}
   const defaults = [
-    { id: newId(), name: "Workspace 1", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] },
-    { id: newId(), name: "Workspace 2", partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [] }
+    { id: newId(), name: "Workspace 1", partition: newWorkspacePartition(), unprotectedSites: [] },
+    { id: newId(), name: "Workspace 2", partition: newWorkspacePartition(), unprotectedSites: [] }
   ];
   saveWorkspaces(defaults, defaults[0].id);
   return { workspaces: defaults, activeWorkspaceId: defaults[0].id };
@@ -524,7 +524,7 @@ class BrowserApp {
   async addWorkspace(name) {
     const clean = String(name || "").trim().slice(0, 32);
     if (!clean || this.workspaces.length >= 8) return;
-    const workspace = { id: newId(), name: clean, partition: "persist:space_" + newId().replaceAll("-", ""), unprotectedSites: [], restoreTabs: false, savedTabs: [], selectedTab: 0 };
+    const workspace = { id: newId(), name: clean, partition: newWorkspacePartition(), unprotectedSites: [], restoreTabs: false, savedTabs: [], selectedTab: 0 };
     this.workspaces.push(workspace);
     this.activeWorkspaceId = workspace.id;
     saveWorkspaces(this.workspaces, this.activeWorkspaceId);
