@@ -11,12 +11,32 @@ const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
 
 const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-smoke-"));
+const crashMarkers = Object.freeze([
+  "ROOMTRAIL_CRASH_SMOKE_DOM_SECRET_7d3f0a",
+  "ROOMTRAIL_CRASH_SMOKE_STORAGE_SECRET_b1946c",
+  "ROOMTRAIL_CRASH_SMOKE_COOKIE_SECRET_51a82e"
+]);
+const opfsMarkers = Object.freeze({
+  active: {
+    filename: "roomtrail-opfs-active-7d3f0a.txt",
+    contents: "roomtrail OPFS active workspace marker\n"
+  },
+  separate: {
+    filename: "roomtrail-opfs-separate-b1946c.txt",
+    contents: "roomtrail OPFS separate workspace marker\n"
+  }
+});
+const crashFixtureScript = `<script>
+  window.roomtrailCrashSmokeSecret = ${JSON.stringify(crashMarkers[0])};
+  localStorage.setItem("roomtrailCrashSmokeSecret", ${JSON.stringify(crashMarkers[1])});
+  sessionStorage.setItem("roomtrailCrashSmokeSecret", ${JSON.stringify(crashMarkers[1])});
+  document.cookie = "roomtrailCrashSmokeSecret=${crashMarkers[2]}; Path=/; SameSite=Strict";
+</script><div id="crash-smoke-secret" hidden>${crashMarkers[0]}</div>`;
 const legacyWorkspaces = [
-  { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"] },
+  { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"], restoreTabs: true, savedTabs: [], selectedTab: 1 },
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
 ];
-fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(legacyWorkspaces));
-const counts = { pages: 0, trackers: 0 };
+const counts = { pages: 0, trackers: 0, toolbarCsp: 0, clearHttpCache: { active: 0, separate: 0 } };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -29,13 +49,43 @@ const server = http.createServer((req, res) => {
     res.end("window.roomtrailTrackerRequestSeen = true;");
     return;
   }
+  if (req.url === "/roomtrail-smoke-sw.js") {
+    res.writeHead(200, {
+      "content-type": "application/javascript",
+      "cache-control": "no-store",
+      "service-worker-allowed": "/"
+    });
+    res.end("self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));");
+    return;
+  }
+  if (req.url.startsWith("/toolbar-csp")) {
+    counts.toolbarCsp++;
+    res.writeHead(200, { "content-type": "application/javascript", "cache-control": "no-store" });
+    res.end("window.roomtrailRemoteScriptRan = true;");
+    return;
+  }
+  if (req.url.startsWith("/clear-http-cache?workspace=")) {
+    const workspace = new URL(req.url, "http://localhost").searchParams.get("workspace");
+    if (workspace !== "active" && workspace !== "separate") {
+      res.writeHead(400, { "content-type": "text/plain", "cache-control": "no-store" });
+      res.end("invalid workspace");
+      return;
+    }
+    counts.clearHttpCache[workspace]++;
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "public, max-age=3600" });
+    res.end(`roomtrail-${workspace}-http-cache`);
+    return;
+  }
   counts.pages++;
   const trackerUrl = `http://pixel.quantserve.com:${server.address().port}/collect.js`;
   const seedScript = req.url.startsWith("/restore?")
     ? `<script>localStorage.setItem("roomtrailSmoke", "present"); document.cookie = "roomtrailSmoke=present; Path=/; SameSite=Strict";</script>`
-    : "";
+    : req.url === "/crash-privacy" ? crashFixtureScript : "";
+  const trackerScript = req.url.startsWith("/clear-storage") || req.url === "/check-after-clear"
+    ? ""
+    : `<script src="${trackerUrl}"></script>`;
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
-  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}<script src="${trackerUrl}"></script>`);
+  res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}${trackerScript}`);
 });
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -72,6 +122,12 @@ async function cdpFor(target) {
     if (message.error) reject(new Error(message.error.message));
     else resolve(message.result);
   });
+  const rejectPending = reason => {
+    for (const request of pending.values()) request.reject(reason);
+    pending.clear();
+  };
+  socket.addEventListener("close", () => rejectPending(new Error("Target closed before a CDP response")));
+  socket.addEventListener("error", () => rejectPending(new Error("CDP WebSocket failed before a response")));
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
@@ -87,9 +143,11 @@ async function cdpFor(target) {
     evaluate(expression) {
       const id = nextId++;
       const result = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
-      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
+      socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true, allowUnsafeEvalBlockedByCSP: false } }));
       return result.then(response => {
-        if (response.result?.exceptionDetails) throw new Error(response.result.exceptionDetails.text);
+        if (response.exceptionDetails) {
+          throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || "Runtime evaluation failed");
+        }
         return response.result?.value;
       });
     },
@@ -101,11 +159,341 @@ async function metrics() {
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
   return response.json();
 }
+async function boundedEvaluation(client, expression, timeout = 5000) {
+  let timer;
+  try {
+    return await Promise.race([
+      client.evaluate(expression),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("CDP evaluation timed out")), timeout);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const permissionMatrixExpression = `(async () => {
+  const timeout = (promise, milliseconds = 5000) => Promise.race([
+    promise,
+    new Promise(resolve => setTimeout(() => resolve({ status: "timed-out" }), milliseconds))
+  ]);
+  const permissionState = async descriptor => {
+    if (typeof navigator.permissions?.query !== "function") return { supported: false, reason: "Permissions API unavailable" };
+    try {
+      return { supported: true, state: (await navigator.permissions.query(descriptor)).state };
+    } catch (error) {
+      return { supported: false, reason: error?.name || String(error) };
+    }
+  };
+  const deniedProbe = async (apiAvailable, descriptor, request) => {
+    if (!apiAvailable) return { supported: false, reason: "API unavailable" };
+    const permission = await permissionState(descriptor);
+    if (!permission.supported) return permission;
+    if (permission.state !== "denied") return { supported: true, permissionState: permission.state, status: "precondition-not-denied" };
+    const outcome = await timeout(request());
+    return { supported: true, permissionState: permission.state, ...outcome };
+  };
+  const rejected = promise => promise.then(
+    () => ({ status: "granted" }),
+    error => ({ status: "rejected", errorName: error?.name || "Error" })
+  );
+  const stopGrantedStream = promise => promise.then(stream => {
+    stream.getTracks().forEach(track => track.stop());
+    return { status: "granted" };
+  }, error => ({ status: "rejected", errorName: error?.name || "Error" }));
+  const geolocation = await deniedProbe(typeof navigator.geolocation?.getCurrentPosition === "function", { name: "geolocation" }, () => new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(
+      () => resolve({ status: "granted" }),
+      error => resolve({ status: error?.code === 1 ? "denied" : "rejected", errorCode: error?.code ?? null }),
+      { enableHighAccuracy: false, maximumAge: 0, timeout: 4000 }
+    );
+  }));
+  const notification = await deniedProbe(typeof globalThis.Notification?.requestPermission === "function", { name: "notifications" }, () => Notification.requestPermission().then(status => ({ status })));
+  const microphone = await deniedProbe(typeof navigator.mediaDevices?.getUserMedia === "function", { name: "microphone" }, () => stopGrantedStream(navigator.mediaDevices.getUserMedia({ audio: true })));
+  const camera = await deniedProbe(typeof navigator.mediaDevices?.getUserMedia === "function", { name: "camera" }, () => stopGrantedStream(navigator.mediaDevices.getUserMedia({ video: true })));
+  const clipboardRead = await deniedProbe(typeof navigator.clipboard?.readText === "function", { name: "clipboard-read" }, () => rejected(navigator.clipboard.readText()));
+  const midiSysex = await deniedProbe(typeof navigator.requestMIDIAccess === "function", { name: "midi", sysex: true }, () => rejected(navigator.requestMIDIAccess({ sysex: true })));
+  return { notification, geolocation, microphone, camera, clipboardRead, midiSysex };
+})()`;
+
+async function assertPermissionMatrix(client, label) {
+  const matrix = await boundedEvaluation(client, permissionMatrixExpression, 35000);
+  for (const [name, outcome] of Object.entries(matrix)) {
+    assert.equal(outcome.supported, true, `${label} ${name} API and permission descriptor should be supported`);
+    assert.equal(outcome.permissionState, "denied", `${label} ${name} should report an explicit denied permission state before access`);
+    assert.notEqual(outcome.status, "timed-out", `${label} ${name} denial should complete within the bounded timeout`);
+    assert.notEqual(outcome.status, "precondition-not-denied", `${label} ${name} must not be invoked unless denial is established first`);
+  }
+  assert.equal(matrix.notification.status, "denied", `${label} notification request should be denied`);
+  assert.deepEqual({ status: matrix.geolocation.status, errorCode: matrix.geolocation.errorCode }, { status: "denied", errorCode: 1 }, `${label} geolocation request should return PERMISSION_DENIED`);
+  for (const name of ["microphone", "camera", "clipboardRead"]) {
+    assert.deepEqual({ status: matrix[name].status, errorName: matrix[name].errorName }, { status: "rejected", errorName: "NotAllowedError" }, `${label} ${name} request should reject with NotAllowedError`);
+  }
+  assert.equal(matrix.midiSysex.status, "rejected", `${label} MIDI SysEx request should reject`);
+  assert.ok(["NotAllowedError", "SecurityError"].includes(matrix.midiSysex.errorName), `${label} MIDI SysEx denial should use a permission-denial exception`);
+  process.stdout.write(`Permission matrix denied in ${label}: ${JSON.stringify(matrix)}\n`);
+  return matrix;
+}
+
+async function serviceWorkerRegistrations(client) {
+  return boundedEvaluation(client, `navigator.serviceWorker.getRegistrations().then(registrations => registrations.map(registration => ({
+    scope: registration.scope,
+    active: registration.active?.state || null
+  })))`);
+}
+function isTransientCdpError(error) {
+  return /Cannot find context|Execution context|Inspected target|Target closed|CDP (WebSocket failed|evaluation timed out)/i.test(String(error));
+}
+async function retryServiceWorkerRegistrations(client) {
+  try {
+    return await serviceWorkerRegistrations(client);
+  } catch (error) {
+    if (isTransientCdpError(error)) return null;
+    throw error;
+  }
+}
+async function seedServiceWorker(client, label) {
+  if (!await boundedEvaluation(client, `"serviceWorker" in navigator`)) {
+    throw new Error(`Service-worker lifecycle unsupported in ${label}: navigator.serviceWorker is unavailable`);
+  }
+  try {
+    const registration = await boundedEvaluation(client, `Promise.race([
+      navigator.serviceWorker.register("/roomtrail-smoke-sw.js", { scope: "/" })
+        .then(() => ({ ok: true }))
+        .catch(error => ({ ok: false, error: String(error) })),
+      new Promise(resolve => setTimeout(() => resolve({ ok: false, error: "registration timed out" }), 10000))
+    ])`, 12000);
+    if (!registration?.ok) throw new Error(registration?.error || "registration returned no result");
+    return await waitFor(async () => {
+      const registrations = await retryServiceWorkerRegistrations(client);
+      return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+    }, `${label} service worker activation`, app);
+  } catch (error) {
+    const classification = /SecurityError|secure (context|origin)|not supported/i.test(String(error)) ? "unsupported" : "unstable";
+    throw new Error(`Service-worker lifecycle ${classification} in ${label}: ${error.message || error}`);
+  }
+}
+
 async function pageTargets(debugPort) {
   const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
   return (await response.json()).filter(item => item.type === "page");
 }
+
+const clearStorageSeedExpression = workspace => `(async () => {
+  const workspace = ${JSON.stringify(workspace)};
+  localStorage.setItem("roomtrailSmoke", workspace);
+  document.cookie = "roomtrailSmoke=" + workspace + "; Path=/; SameSite=Strict";
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.open("roomtrail-clear-smoke", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("markers");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction("markers", "readwrite");
+      transaction.objectStore("markers").put(workspace, "workspace");
+      transaction.oncomplete = () => { database.close(); resolve(); };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  });
+  const cache = await caches.open("roomtrail-clear-smoke");
+  await cache.put("/clear-cache-storage-entry", new Response(workspace));
+  const httpCacheUrl = "/clear-http-cache?workspace=" + workspace;
+  await fetch(httpCacheUrl, { cache: "reload" });
+  await fetch(httpCacheUrl, { cache: "force-cache" });
+  return true;
+})()`;
+
+const clearStorageSnapshotExpression = `(async () => {
+  const databaseNames = (await indexedDB.databases()).map(item => item.name);
+  const hasIndexedDB = databaseNames.includes("roomtrail-clear-smoke");
+  const indexedDBValue = hasIndexedDB ? await new Promise((resolve, reject) => {
+    const request = indexedDB.open("roomtrail-clear-smoke");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const database = request.result;
+      const transaction = database.transaction("markers");
+      const get = transaction.objectStore("markers").get("workspace");
+      get.onsuccess = () => { database.close(); resolve(get.result || null); };
+      get.onerror = () => reject(get.error);
+    };
+  }) : null;
+  const cache = await caches.open("roomtrail-clear-smoke");
+  return {
+    localStorage: localStorage.getItem("roomtrailSmoke"),
+    cookie: document.cookie,
+    indexedDB: indexedDBValue,
+    cacheStorage: await cache.match("/clear-cache-storage-entry").then(response => response?.text() || null)
+  };
+})()`;
+
+const opfsSeedExpression = workspace => `(async () => {
+  const marker = ${JSON.stringify(opfsMarkers)}[${JSON.stringify(workspace)}];
+  if (typeof navigator.storage?.getDirectory !== "function") {
+    return { supported: false, reason: "navigator.storage.getDirectory is unavailable" };
+  }
+  const root = await navigator.storage.getDirectory();
+  const handle = await root.getFileHandle(marker.filename, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(marker.contents);
+  await writable.close();
+  const file = await handle.getFile();
+  const entries = [];
+  for await (const name of root.keys()) entries.push(name);
+  return {
+    supported: true,
+    filename: marker.filename,
+    exists: true,
+    contents: await file.text(),
+    entries: entries.sort()
+  };
+})()`;
+
+const opfsSnapshotExpression = workspace => `(async () => {
+  const marker = ${JSON.stringify(opfsMarkers)}[${JSON.stringify(workspace)}];
+  if (typeof navigator.storage?.getDirectory !== "function") {
+    return { supported: false, reason: "navigator.storage.getDirectory is unavailable" };
+  }
+  const root = await navigator.storage.getDirectory();
+  const entries = [];
+  for await (const name of root.keys()) entries.push(name);
+  try {
+    const handle = await root.getFileHandle(marker.filename);
+    const file = await handle.getFile();
+    return {
+      supported: true,
+      filename: marker.filename,
+      exists: true,
+      contents: await file.text(),
+      entries: entries.sort()
+    };
+  } catch (error) {
+    if (error?.name !== "NotFoundError") throw error;
+    return {
+      supported: true,
+      filename: marker.filename,
+      exists: false,
+      contents: null,
+      entries: entries.sort()
+    };
+  }
+})()`;
+
+async function waitForOpfsState(client, workspace, expectedExists, description, child) {
+  let latest = null;
+  try {
+    return await waitFor(async () => {
+      latest = await boundedEvaluation(client, opfsSnapshotExpression(workspace));
+      return latest?.supported && latest.exists === expectedExists ? latest : null;
+    }, description, child);
+  } catch (error) {
+    throw new Error(`${error.message}; latest OPFS state: ${JSON.stringify(latest)}`);
+  }
+}
+
+function containsCrashMarker(value) {
+  const buffer = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
+  return crashMarkers.some(marker => buffer.includes(Buffer.from(marker)));
+}
+
+function redactCrashMarkers(value) {
+  let redacted = String(value);
+  for (const marker of crashMarkers) redacted = redacted.split(marker).join("[REDACTED_CRASH_SMOKE_MARKER]");
+  return redacted;
+}
+
+function isInsideProfile(profileRoot, candidate) {
+  const relative = path.relative(profileRoot, candidate);
+  return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
+}
+
+function isCrashEvidencePath(relativePath) {
+  const normalized = relativePath.split(path.sep).join("/");
+  return /(^|\/)(crashpad|crashes|crash reports?|reports?)(\/|$)/i.test(normalized)
+    || /(^|\/)[^/]*(crash|\.dmp$|\.mdmp$)/i.test(normalized);
+}
+
+function inventoryCrashEvidence(profilePath) {
+  const limits = { files: 10000, candidates: 32, fileBytes: 1024 * 1024, totalBytes: 8 * 1024 * 1024 };
+  const root = fs.realpathSync.native(profilePath);
+  const pending = [root];
+  const candidates = [];
+  let filesVisited = 0;
+  let traversalTruncated = false;
+
+  while (pending.length) {
+    const directory = pending.pop();
+    const directoryStat = fs.lstatSync(directory);
+    if (directoryStat.isSymbolicLink()) continue;
+    const resolvedDirectory = fs.realpathSync.native(directory);
+    if (!isInsideProfile(root, resolvedDirectory)) throw new Error("Crash-evidence inventory escaped the isolated profile");
+    if (!directoryStat.isDirectory()) continue;
+    const entries = fs.readdirSync(resolvedDirectory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (filesVisited === limits.files) {
+        traversalTruncated = true;
+        pending.length = 0;
+        break;
+      }
+      const entryPath = path.join(resolvedDirectory, entry.name);
+      const entryStat = fs.lstatSync(entryPath);
+      if (entryStat.isSymbolicLink()) continue;
+      const resolvedEntry = fs.realpathSync.native(entryPath);
+      if (!isInsideProfile(root, resolvedEntry)) throw new Error("Crash-evidence inventory found a path outside the isolated profile");
+      if (entryStat.isDirectory()) {
+        pending.push(resolvedEntry);
+        continue;
+      }
+      if (!entryStat.isFile()) continue;
+      filesVisited++;
+      const relativePath = path.relative(root, resolvedEntry);
+      if (isCrashEvidencePath(relativePath)) candidates.push({ relativePath, resolvedPath: resolvedEntry, size: entryStat.size });
+    }
+  }
+
+  const inspected = [];
+  const skippedOversize = [];
+  let inspectedBytes = 0;
+  for (const candidate of candidates.slice(0, limits.candidates)) {
+    if (candidate.size > limits.fileBytes || candidate.size > limits.totalBytes - inspectedBytes) {
+      skippedOversize.push({ path: candidate.relativePath, size: candidate.size });
+      continue;
+    }
+    const descriptor = fs.openSync(candidate.resolvedPath, "r");
+    try {
+      const openedStat = fs.fstatSync(descriptor);
+      if (!openedStat.isFile() || openedStat.size !== candidate.size || openedStat.size > limits.fileBytes
+        || openedStat.size > limits.totalBytes - inspectedBytes) {
+        skippedOversize.push({ path: candidate.relativePath, size: openedStat.size });
+        continue;
+      }
+      const content = Buffer.alloc(openedStat.size);
+      let offset = 0;
+      while (offset < content.length) {
+        const bytesRead = fs.readSync(descriptor, content, offset, content.length - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      inspectedBytes += offset;
+      inspected.push({ path: candidate.relativePath, size: offset, containsMarker: containsCrashMarker(content.subarray(0, offset)) });
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  }
+  return {
+    profile: profilePath,
+    filesVisited,
+    traversalTruncated,
+    candidateFiles: candidates.length,
+    candidateListTruncated: candidates.length > limits.candidates,
+    inspectedBytes,
+    inspected,
+    skippedOversize,
+    retainedEvidenceContainsMarkers: inspected.some(item => item.containsMarker),
+    limits
+  };
+}
+
 async function assertToolbarSemantics(cdp) {
   const snapshot = await cdp.evaluate(`(async () => {
     const state = await window.browserAPI.state();
@@ -144,6 +532,69 @@ async function assertToolbarSemantics(cdp) {
   return snapshot;
 }
 
+async function assertToolbarCsp(cdp) {
+  const fixtureURL = `http://127.0.0.1:${server.address().port}/toolbar-csp`;
+  const result = await cdp.evaluate(`(async () => {
+    const violations = [];
+    const onViolation = event => violations.push({ directive: event.effectiveDirective, blockedURI: event.blockedURI });
+    document.addEventListener("securitypolicyviolation", onViolation);
+    const inline = document.createElement("script");
+    inline.textContent = "window.roomtrailInlineScriptRan = true";
+    document.head.append(inline);
+    let evalBlocked = false;
+    try { eval("window.roomtrailEvalRan = true"); } catch { evalBlocked = true; }
+    const remote = document.createElement("script");
+    remote.src = ${JSON.stringify(fixtureURL + "/script.js")};
+    document.head.append(remote);
+    const image = document.createElement("img");
+    image.src = ${JSON.stringify(fixtureURL + "/image.png")};
+    document.body.append(image);
+    const unavailableLocal = document.createElement("script");
+    unavailableLocal.src = "roomtrail://toolbar/not-allowlisted.js";
+    const localRejected = new Promise(resolve => {
+      unavailableLocal.addEventListener("error", () => resolve(true), { once: true });
+      unavailableLocal.addEventListener("load", () => resolve(false), { once: true });
+      setTimeout(() => resolve(false), 1000);
+    });
+    document.head.append(unavailableLocal);
+    const form = document.createElement("form");
+    form.action = ${JSON.stringify(fixtureURL + "/form")};
+    form.method = "post";
+    document.body.append(form);
+    form.submit();
+    let fetchRejected = false;
+    try { await fetch(${JSON.stringify(fixtureURL + "/fetch")}); } catch { fetchRejected = true; }
+    const nonAllowlistedLocalRejected = await localRejected;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    document.removeEventListener("securitypolicyviolation", onViolation);
+    inline.remove(); remote.remove(); image.remove(); unavailableLocal.remove(); form.remove();
+    return {
+      inlineRan: window.roomtrailInlineScriptRan === true,
+      evalRan: window.roomtrailEvalRan === true,
+      evalBlocked,
+      remoteRan: window.roomtrailRemoteScriptRan === true,
+      fetchRejected,
+      nonAllowlistedLocalRejected,
+      toolbarStillActive: Boolean(window.browserAPI) && document.getElementById("address-form") !== null,
+      violations
+    };
+  })()`);
+  assert.equal(result.inlineRan, false, "toolbar CSP should block injected inline script");
+  assert.equal(result.evalRan, false, "toolbar CSP should block eval execution");
+  assert.equal(result.evalBlocked, true, "toolbar CSP should reject eval");
+  assert.equal(result.remoteRan, false, "toolbar CSP should block remote script");
+  assert.equal(result.fetchRejected, true, "toolbar CSP should block remote connections");
+  assert.equal(result.nonAllowlistedLocalRejected, true, "toolbar protocol should reject non-allowlisted local resources");
+  assert.equal(result.toolbarStillActive, true, "toolbar should remain functional after blocked CSP probes");
+  const directives = new Set(result.violations.map(item => item.directive));
+  assert.ok(directives.has("script-src-elem"), `toolbar CSP should report blocked script elements: ${JSON.stringify(result.violations)}`);
+  assert.ok(directives.has("img-src"), `toolbar CSP should report blocked remote images: ${JSON.stringify(result.violations)}`);
+  assert.ok(directives.has("connect-src"), `toolbar CSP should report blocked remote connections: ${JSON.stringify(result.violations)}`);
+  assert.ok(directives.has("form-action"), `toolbar CSP should report blocked form navigation: ${JSON.stringify(result.violations)}`);
+  await delay(250);
+  assert.equal(counts.toolbarCsp, 0, "blocked toolbar resources and form navigation must not reach the local fixture");
+}
+
 async function zoomFeedback(cdp) {
   return cdp.evaluate(`(() => {
     const level = document.getElementById("zoom-level");
@@ -166,10 +617,8 @@ let pageCdp;
 let legalCdp;
 let clearCdp;
 const diagnostics = [];
-(async () => {
-  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
-  const debugPort = await freePort();
-  app = spawn(appPath, [
+function launchApp(debugPort) {
+  const child = spawn(appPath, [
     `--remote-debugging-port=${debugPort}`,
     "--roomtrail-filter-debug",
     "--roomtrail-smoke-input",
@@ -177,10 +626,31 @@ const diagnostics = [];
     "--use-fake-device-for-media-stream",
     "--host-resolver-rules=MAP * 127.0.0.1",
     "--no-proxy-server",
+    `--unsafely-treat-insecure-origin-as-secure=http://publisher.example:${server.address().port}`,
     `--user-data-dir=${userDataDir}`
   ], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
-  app.once("error", error => { throw error; });
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
+  child.once("error", error => { throw error; });
+  return child;
+}
+async function stopApp(child) {
+  if (!child || child.exitCode !== null) return;
+  try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  if (child.exitCode !== null) return;
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Timed out waiting for Roomtrail to exit before restart")), 10000);
+    child.once("exit", () => { clearTimeout(timeout); resolve(); });
+  });
+}
+(async () => {
+  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
+  legacyWorkspaces[0].savedTabs = [
+    `http://dummy-array-user:dummy-array-password@publisher.example:${server.address().port}/legacy-first?dummy-array-token=first#dummy-array-fragment`,
+    `http://dummy-array-user:dummy-array-password@publisher.example:${server.address().port}/legacy-selected?dummy-array-token=selected#dummy-array-fragment`
+  ];
+  fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(legacyWorkspaces));
+  let debugPort = await freePort();
+  app = launchApp(debugPort);
 
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
@@ -190,6 +660,8 @@ const diagnostics = [];
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
+  await assertToolbarCsp(cdp);
+  await assertToolbarSemantics(cdp);
 
   await cdp.evaluate("window.browserAPI.openLegal()");
   const legalTarget = await waitFor(async () => {
@@ -215,12 +687,33 @@ const diagnostics = [];
   assert.match(legalText, /Copyright © 2026/, "legal notice should include the project copyright statement");
   assert.match(legalText, /Electron\/Chromium component credits/, "legal notice should link to Chromium credits");
 
-  let state = await cdp.evaluate("window.browserAPI.state()");
+  let state = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.tabs.length === 2 && /\/legacy-selected$/.test(current.activeUrl) ? current : null;
+  }, "legacy tabs and active selection to restore", app);
   assert.equal(state.activeWorkspaceId, "legacy-workspace-1", "legacy workspace order should select the first saved workspace");
   assert.deepEqual(state.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace"], "legacy workspaces should load without loss");
-  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, false, "tab restoration should default off for legacy workspaces");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, true, "legacy opt-in restoration should remain enabled");
+  assert.equal(state.tabs.length, 2, "legacy saved tabs should restore without loss");
+  assert.match(state.activeUrl, /\/legacy-selected$/, "legacy active selection and path should survive query removal");
+  const migratedLegacy = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(Array.isArray(migratedLegacy), false, "legacy workspace array should be rewritten as the current settings envelope on load");
+  assert.equal(migratedLegacy.activeWorkspaceId, "legacy-workspace-1", "legacy migration should preserve the selected workspace");
+  assert.deepEqual(migratedLegacy.workspaces[0].unprotectedSites, ["already-paused.example"], "legacy migration should preserve filter exceptions");
+  assert.equal(migratedLegacy.workspaces[0].selectedTab, 1, "legacy migration should preserve the selected tab index");
+  assert.deepEqual(migratedLegacy.workspaces[0].savedTabs, [
+    `http://publisher.example:${server.address().port}/legacy-first`,
+    `http://publisher.example:${server.address().port}/legacy-selected`
+  ], "legacy saved addresses should retain scheme, host, port, and path while dropping credentials, queries, and fragments on disk");
+  assert.doesNotMatch(JSON.stringify(migratedLegacy), /dummy-array-user|dummy-array-password|dummy-array-token|dummy-array-fragment/, "legacy settings rewrite must remove dummy sensitive URL components");
   assert.equal(await cdp.evaluate('document.querySelectorAll("#tabs button button").length'), 0, "tab controls must not nest interactive buttons");
   await assertToolbarSemantics(cdp);
+  const inactiveLegacyTab = state.tabs.find(item => !item.active);
+  await cdp.evaluate(`window.browserAPI.closeTab(${JSON.stringify(inactiveLegacyTab.id)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1, "inactive legacy tab to close", app);
+  await delay(500);
+  counts.pages = 0;
+  counts.trackers = 0;
   const firstWorkspaceId = state.activeWorkspaceId;
   await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
   const secondWorkspaceId = await waitFor(async () => {
@@ -424,85 +917,266 @@ const diagnostics = [];
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.siteFilteringPaused, false);
 
+  const preservedRegistrations = await seedServiceWorker(pageCdp, "preserved workspace");
+  assert.match(preservedRegistrations[0].scope, /^http:\/\/publisher\.example:/, "preserved worker should use the fixture origin");
+
   await cdp.evaluate('window.browserAPI.addWorkspace("Integration")');
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.name, "Integration", "new workspace should become active");
   assert.equal(state.tabs.length, 1, "new workspace should finish initializing its first tab");
   assert.equal(state.tabs[0].active, true, "the initialized workspace tab should be selected");
+  assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.restoreTabs, false, "tab restoration should default off for a new workspace");
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`);
   await waitFor(async () => (await metrics()).pages >= 4, "the same hostname in a fresh workspace", app);
   await delay(500);
   assert.equal((await metrics()).trackers, 1, "filter exceptions must not leak into another workspace");
   await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
-  const privateAddress = `http://user:secret@publisher.example:${server.address().port}/restore?token=retained#private-fragment`;
+  const privateAddress = `http://dummy-object-user:dummy-object-password@publisher.example:${server.address().port}/restore?dummy-object-token=private#dummy-object-fragment`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "live navigation to retain its query and fragment", app);
+  const expectedSavedAddress = `http://publisher.example:${server.address().port}/restore`;
   await waitFor(async () => {
     const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
-    return /\/restore\?token=retained$/.test(data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] || "");
-  }, "opt-in tab address persistence", app);
+    return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] === expectedSavedAddress;
+  }, "query-free opt-in tab address persistence", app);
   let stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   let saved = stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs[0];
-  assert.match(saved, /\?token=retained$/, "query parameters should be retained");
-  assert.doesNotMatch(saved, /user|secret|private-fragment/, "credentials and fragments must be removed");
+  assert.equal(saved, expectedSavedAddress, "current object-format settings should retain scheme, host, port, and path");
+  assert.doesNotMatch(JSON.stringify(stored), /dummy-object-user|dummy-object-password|dummy-object-token|dummy-object-fragment/, "current settings must omit dummy credentials, query, and fragment on disk");
+
+  const permissionUrl = `http://localhost:${server.address().port}/permissions`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
+  const initialPermissionTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url === permissionUrl) || null;
+  }, "the initial local permission test page", app);
+  pageCdp.close();
+  pageCdp = await cdpFor(initialPermissionTarget);
+  assert.equal(await pageCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
+  await assertPermissionMatrix(pageCdp, "initial workspace before restart");
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "private live address before restart", app);
+  await waitFor(async () => {
+    const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+    return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.[0] === expectedSavedAddress;
+  }, "sanitized saved address after the initial permission matrix", app);
+
+  cdp.close();
+  cdp = null;
+  pageCdp?.close();
+  pageCdp = null;
+  legalCdp?.close();
+  legalCdp = null;
+  await stopApp(app);
+  await delay(500);
+  debugPort = await freePort();
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  const activeStoredWorkspace = stored.workspaces.find(item => item.id === stored.activeWorkspaceId);
+  activeStoredWorkspace.savedTabs[0] = privateAddress;
+  activeStoredWorkspace.selectedTab = 0;
+  fs.writeFileSync(path.join(userDataDir, "workspaces.json"), JSON.stringify(stored, null, 2));
+  app = launchApp(debugPort);
+  const restartedTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html") || null;
+  }, "the restarted Roomtrail toolbar", app, 25000);
+  cdp = await cdpFor(restartedTarget);
+  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the restarted toolbar API", app);
+  const restartedState = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
+    return current?.activeUrl === expectedSavedAddress ? current : null;
+  }, "the sanitized address to restore after restart", app);
+  assert.equal(restartedState.workspaces.find(item => item.id === restartedState.activeWorkspaceId)?.name, "Integration", "restart should preserve the active workspace");
+  assert.deepEqual(restartedState.workspaces.map(item => item.name), ["Legacy workspace", "Second legacy workspace", "Integration"], "object-format migration should preserve all workspaces");
+  assert.equal(restartedState.tabs.find(item => item.active)?.active, true, "restart should preserve an active restored tab");
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs[0], expectedSavedAddress, "legacy object-format saved state should be rewritten query-free on load");
+  assert.deepEqual(stored.workspaces.find(item => item.id === "legacy-workspace-1").unprotectedSites, ["already-paused.example"], "object-format migration should preserve filter exceptions");
+  assert.doesNotMatch(JSON.stringify(stored), /dummy-object-user|dummy-object-password|dummy-object-token|dummy-object-fragment/, "object-format load migration must remove dummy sensitive URL components from disk");
   await cdp.evaluate("window.browserAPI.setRestoreTabs(false)");
   stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   assert.deepEqual(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs, [], "opt-out should delete saved addresses");
 
   await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
-  const clearAddress = `http://user:secret@publisher.example:${server.address().port}/restore?token=clear#private-fragment`;
+  const clearAddress = `http://localhost:${server.address().port}/clear-storage?workspace=active`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearAddress)})`);
   const clearTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url.includes("/restore?token=clear")) || null;
+    return (await response.json()).find(item => item.type === "page" && item.url === clearAddress) || null;
   }, "the tab with fixture site data", app);
   clearCdp = await cdpFor(clearTarget);
-  await waitFor(async () => await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')").catch(() => null) === "present", "fixture storage to be written", app);
-  assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), "present");
-  assert.match(await clearCdp.evaluate("document.cookie"), /roomtrailSmoke=present/);
+  await clearCdp.evaluate(clearStorageSeedExpression("active"));
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "active",
+    cookie: "roomtrailSmoke=active",
+    indexedDB: "active",
+    cacheStorage: "active"
+  }, "the active workspace should contain every seeded store before Clear space");
+  const activeOpfsSeed = await boundedEvaluation(clearCdp, opfsSeedExpression("active"));
+  if (activeOpfsSeed.supported) {
+    assert.equal(activeOpfsSeed.filename, opfsMarkers.active.filename, "the selected workspace should use its unique OPFS marker name");
+    assert.equal(activeOpfsSeed.contents, opfsMarkers.active.contents, "the selected workspace OPFS marker should have deterministic contents");
+    assert.ok(activeOpfsSeed.entries.includes(opfsMarkers.active.filename), "the selected workspace OPFS root should list its marker");
+  } else {
+    throw new Error(`OPFS lifecycle unsupported in packaged Electron: ${activeOpfsSeed.reason}`);
+  }
+  assert.equal((await metrics()).clearHttpCache.active, 1, "the active workspace's second fetch should use Chromium's HTTP cache");
+  const activeServiceWorkers = await seedServiceWorker(clearCdp, "selected workspace");
+  assert.match(activeServiceWorkers[0].scope, /^http:\/\/localhost:/, "the selected workspace worker should use the localhost fixture origin");
+
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  const activeWorkspaceId = stored.activeWorkspaceId;
+  const workspaceConfig = workspace => ({
+    id: workspace.id,
+    name: workspace.name,
+    partition: workspace.partition,
+    unprotectedSites: workspace.unprotectedSites,
+    restoreTabs: workspace.restoreTabs
+  });
+  const workspaceConfigBeforeClear = stored.workspaces.map(workspaceConfig);
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace", app);
+  const separateAddress = `http://localhost:${server.address().port}/clear-storage?workspace=separate`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(separateAddress)})`);
+  const separateTarget = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url === separateAddress) || null;
+  }, "the separate workspace storage fixture", app);
+  const separateCdp = await cdpFor(separateTarget);
+  await separateCdp.evaluate(clearStorageSeedExpression("separate"));
+  assert.deepEqual(await separateCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "separate",
+    cookie: "roomtrailSmoke=separate",
+    indexedDB: "separate",
+    cacheStorage: "separate"
+  }, "the separate workspace should contain independently seeded stores");
+  const separateOpfsSeed = await boundedEvaluation(separateCdp, opfsSeedExpression("separate"));
+  assert.equal(separateOpfsSeed.supported, activeOpfsSeed.supported, "OPFS support should agree across workspace partitions");
+  if (separateOpfsSeed.supported) {
+    assert.equal(separateOpfsSeed.filename, opfsMarkers.separate.filename, "the separate workspace should use its unique OPFS marker name");
+    assert.equal(separateOpfsSeed.contents, opfsMarkers.separate.contents, "the separate workspace OPFS marker should have deterministic contents");
+    assert.ok(separateOpfsSeed.entries.includes(opfsMarkers.separate.filename), "the separate workspace OPFS root should list its marker");
+  }
+  assert.equal((await metrics()).clearHttpCache.separate, 1, "the separate workspace's second fetch should use its HTTP cache");
+  const separateServiceWorkers = await seedServiceWorker(separateCdp, "separate workspace");
+  assert.equal(separateServiceWorkers[0].scope, activeServiceWorkers[0].scope, "both partitions should register the same fixture scope");
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace before Clear space", app);
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "active",
+    cookie: "roomtrailSmoke=active",
+    indexedDB: "active",
+    cacheStorage: "active"
+  }, "workspace switching must not remove the selected workspace's seeded stores before Clear space");
+  if (activeOpfsSeed.supported) {
+    const selectedOpfsBeforeClear = await waitForOpfsState(clearCdp, "active", true, "selected workspace OPFS marker before Clear space", app);
+    assert.equal(selectedOpfsBeforeClear.contents, opfsMarkers.active.contents, "workspace switching must preserve selected workspace OPFS contents before Clear space");
+    const separateOpfsBeforeClear = await waitForOpfsState(separateCdp, "separate", true, "separate workspace OPFS marker before Clear space", app);
+    assert.equal(separateOpfsBeforeClear.contents, opfsMarkers.separate.contents, "both workspace OPFS markers must exist before Clear space");
+  }
+  const selectedWorkersBeforeClear = await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(clearCdp);
+    return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+  }, "selected workspace service worker to remain active immediately before Clear space", app);
+  assert.equal(selectedWorkersBeforeClear[0].scope, activeServiceWorkers[0].scope, "workspace switching must preserve the selected workspace worker before Clear space");
 
   await cdp.evaluate("window.browserAPI.endWorkspace()");
   await waitFor(async () => {
     const data = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
     return data.workspaces.find(item => item.id === data.activeWorkspaceId)?.savedTabs?.length === 0;
   }, "saved addresses cleared by Clear space", app);
+  stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  assert.equal(stored.activeWorkspaceId, activeWorkspaceId, "Clear space should preserve the selected workspace");
+  assert.deepEqual(stored.workspaces.map(workspaceConfig), workspaceConfigBeforeClear, "Clear space should preserve workspace configuration");
   const pagesBeforeClearCheck = (await metrics()).pages;
-  const clearCheckUrl = `http://publisher.example:${server.address().port}/check-after-clear`;
+  const clearCheckUrl = `http://localhost:${server.address().port}/check-after-clear`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(clearCheckUrl)})`);
   await waitFor(async () => (await metrics()).pages > pagesBeforeClearCheck, "page load after Clear space", app);
   const clearCheckTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url.includes("/check-after-clear")) || null;
+    return (await response.json()).find(item => item.type === "page" && item.url === clearCheckUrl) || null;
   }, "the post-clear test page", app);
   clearCdp.close();
   clearCdp = await cdpFor(clearCheckTarget);
-  assert.equal(await clearCdp.evaluate("localStorage.getItem('roomtrailSmoke')"), null, "Clear space should remove local storage");
-  assert.equal(await clearCdp.evaluate("document.cookie"), "", "Clear space should remove cookies");
-  const permissionUrl = `http://localhost:${server.address().port}/permissions`;
+  assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: null,
+    cookie: "",
+    indexedDB: null,
+    cacheStorage: null
+  }, "Clear space should remove cookies, local storage, IndexedDB, and Cache Storage from the active workspace");
+  if (activeOpfsSeed.supported) {
+    const clearedOpfs = await waitForOpfsState(clearCdp, "active", false, "selected workspace OPFS marker removal after Clear space", app);
+    assert.ok(!clearedOpfs.entries.includes(opfsMarkers.active.filename), "Clear space should remove the selected workspace OPFS directory entry");
+  }
+  await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(clearCdp);
+    return registrations && registrations.length === 0;
+  }, "selected workspace service-worker registrations to be cleared", app);
+  await clearCdp.evaluate('fetch("/clear-http-cache?workspace=active", { cache: "force-cache" }).then(response => response.text())');
+  assert.equal((await metrics()).clearHttpCache.active, 2, "Clear space should remove the active workspace's HTTP cache");
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace after Clear space", app);
+  assert.deepEqual(await separateCdp.evaluate(clearStorageSnapshotExpression), {
+    localStorage: "separate",
+    cookie: "roomtrailSmoke=separate",
+    indexedDB: "separate",
+    cacheStorage: "separate"
+  }, "Clear space should not affect a separate workspace's cookies or site storage");
+  if (separateOpfsSeed.supported) {
+    const survivingOpfs = await waitForOpfsState(separateCdp, "separate", true, "separate workspace OPFS marker after Clear space", app);
+    assert.equal(survivingOpfs.contents, opfsMarkers.separate.contents, "Clear space must preserve OPFS contents in other partitions");
+    assert.ok(survivingOpfs.entries.includes(opfsMarkers.separate.filename), "Clear space must preserve OPFS entries in other partitions");
+    process.stdout.write(`OPFS Clear space isolation confirmed: removed ${opfsMarkers.active.filename} from the selected partition and preserved ${opfsMarkers.separate.filename} in the separate partition.\n`);
+  }
+  const survivingServiceWorkers = await waitFor(async () => {
+    const registrations = await retryServiceWorkerRegistrations(separateCdp);
+    return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
+  }, "separate workspace service-worker registration to remain active", app);
+  assert.equal(survivingServiceWorkers[0].scope, separateServiceWorkers[0].scope, "Clear space must preserve service workers in other partitions");
+  await separateCdp.evaluate('fetch("/clear-http-cache?workspace=separate", { cache: "force-cache" }).then(response => response.text())');
+  assert.equal((await metrics()).clearHttpCache.separate, 1, "Clear space should not affect a separate workspace's HTTP cache");
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the cleared workspace after isolation checks", app);
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
-  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the local permission test page", app);
-  assert.equal(await clearCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
-  assert.equal(await clearCdp.evaluate("typeof Notification.requestPermission"), "function", "Notification permission API should be available");
-  const notificationPermission = await clearCdp.evaluate(`Promise.race([
-    Notification.requestPermission(),
-    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
-  ])`);
-  assert.equal(notificationPermission, "denied", "notification permission requests should be denied without prompting");
-  assert.equal(await clearCdp.evaluate("typeof navigator.mediaDevices?.getUserMedia"), "function", "media permission API should be available");
-  const mediaPermission = await clearCdp.evaluate(`Promise.race([
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-      stream.getTracks().forEach(track => track.stop());
-      return "granted";
-    }, error => error.name),
-    new Promise(resolve => setTimeout(() => resolve("timed-out"), 5000))
-  ])`);
-  assert.equal(mediaPermission, "NotAllowedError", "synthetic microphone permission requests should be denied without prompting");
+  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the restarted local permission test page", app);
+  assert.equal(await clearCdp.evaluate("isSecureContext"), true, "localhost fixture should remain a secure context after restart");
+  await assertPermissionMatrix(clearCdp, "same workspace after restart");
+  await assertPermissionMatrix(clearCdp, "same restarted workspace after repeated requests");
+
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace permission check", app);
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
+  await waitFor(async () => await separateCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the separate workspace permission test page", app);
+  await assertPermissionMatrix(separateCdp, "separate workspace after restart");
+  separateCdp.close();
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace after permission isolation checks", app);
+
+  const crashUrl = `http://localhost:${server.address().port}/crash-privacy`;
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(crashUrl)})`);
+  await waitFor(async () => await clearCdp.evaluate("location.pathname").catch(() => "") === "/crash-privacy", "the sensitive crash fixture", app);
+  assert.deepEqual(await clearCdp.evaluate(`({
+    dom: document.getElementById("crash-smoke-secret")?.textContent,
+    memory: window.roomtrailCrashSmokeSecret,
+    local: localStorage.getItem("roomtrailCrashSmokeSecret"),
+    session: sessionStorage.getItem("roomtrailCrashSmokeSecret"),
+    cookie: document.cookie.includes("roomtrailCrashSmokeSecret=")
+  })`), {
+    dom: crashMarkers[0],
+    memory: crashMarkers[0],
+    local: crashMarkers[1],
+    session: crashMarkers[1],
+    cookie: true
+  }, "the localhost crash fixture should hold synthetic sensitive markers before the crash");
 
   state = await cdp.evaluate("window.browserAPI.state()");
   const crashWorkspaceId = state.activeWorkspaceId;
   const crashTabId = state.tabs.find(item => item.active).id;
-  const crashUrl = state.activeUrl;
   const pagesBeforeCrashRecovery = (await metrics()).pages;
   assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashActivePage()"), true, "the explicitly enabled smoke action should crash the active page renderer");
   const crashedState = await waitFor(async () => {
@@ -524,7 +1198,15 @@ const diagnostics = [];
   };
   inspectKeys(crashedState);
   assert.deepEqual(terminationFields, [], "renderer crash state must not expose raw termination fields at any depth");
-  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.", "fixed sanitized renderer crash UI", app);
+  assert.equal(containsCrashMarker(JSON.stringify(crashedState)), false, "fixed crash app state must not expose synthetic page markers");
+  const expectedCrashNotice = "Page renderer stopped (ERR_RENDERER_CRASHED). Reload to recover this tab.";
+  await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === expectedCrashNotice, "fixed sanitized renderer crash UI", app);
+  const crashUi = await cdp.evaluate(`({
+    notice: document.getElementById("notice").textContent,
+    address: document.getElementById("address").value,
+    body: document.body.textContent
+  })`);
+  assert.equal(containsCrashMarker(JSON.stringify(crashUi)), false, "fixed crash UI must not expose synthetic page markers");
   await assertToolbarSemantics(cdp);
   await cdp.evaluate("document.getElementById(\'reload\').click()");
   await waitFor(async () => {
@@ -535,10 +1217,19 @@ const diagnostics = [];
   }, "normal Reload to recover the local page without changing workspace or tab", app);
   await waitFor(async () => await cdp.evaluate("document.getElementById(\'notice\').textContent") === "", "successful recovery to clear the crash UI", app);
   await assertToolbarSemantics(cdp);
-  process.stdout.write("Windows integration passed: isolated profile; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/fragments are stripped; opt-out and Clear space remove saved URLs; Clear space removes cookies and local storage; notification and synthetic microphone permission requests are denied by default; a smoke-only active-page renderer crash keeps the browser alive, exposes fixed sanitized state/UI, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
+  cdp.close();
+  cdp = null;
+  clearCdp?.close();
+  clearCdp = null;
+  await stopApp(app);
+  await delay(500);
+  assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
+  const crashEvidence = inventoryCrashEvidence(userDataDir);
+  process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; representative file: and mailto: popups are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; a smoke-only active-page renderer crash keeps the browser alive, keeps synthetic page markers out of app diagnostics and fixed state/UI, inventories bounded crash evidence inside the retained isolated profile, and normal Reload restores the local page with workspace/tab state and toolbar semantics intact.\n");
 })().catch(error => {
-  process.stderr.write(`${error.stack || error}\n`);
-  if (diagnostics.length) process.stderr.write(diagnostics.join(""));
+  process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
+  if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
   if (pageCdp?.events.length) process.stderr.write(`Page network events: ${JSON.stringify(pageCdp.events)}\n`);
   process.exitCode = 1;
 }).finally(() => {
@@ -550,5 +1241,5 @@ const diagnostics = [];
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
   }
-  try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  // Leave the isolated profile untouched; hosted-runner lifecycle disposal is outside this smoke test.
 });
