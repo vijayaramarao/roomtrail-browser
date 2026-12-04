@@ -25,6 +25,7 @@ test("valid packaged Windows proof fixes the destination inside its owned temp d
   assert.equal(hook.mode, "accept");
   assert.equal(hook.destination, `${ownedDir}\\${DOWNLOAD_SMOKE_FILENAME}`);
   assert.equal(decideDownloadSmoke(hook, [sourceUrl]).mode, "accept");
+  assert.equal(decideDownloadSmoke(hook, [sourceUrl, sourceUrl]).mode, "accept");
   assert.equal(decideDownloadSmoke(hook, [sourceUrl + "?mismatch"]).mode, "reject");
   assert.equal(decideDownloadSmoke(hook, [sourceUrl, "https://remote.example.test/file"]).mode, "reject");
   assert.equal(resolve({ ...config, action: "cancel" }).mode, "cancel");

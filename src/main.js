@@ -478,7 +478,7 @@ class BrowserApp {
         const filename = safeDownloadFilename(item.getFilename());
         let smoke = decideDownloadSmoke(this.downloadSmokeHook, item.getURLChain());
         if (["accept", "cancel"].includes(smoke.mode) && !validateOwnedDownloadDirectory(smoke)) {
-          smoke = { mode: "reject" };
+          smoke = { mode: "reject", reason: "unowned-directory" };
         }
         if (smoke.mode !== "normal") {
           item.once("done", (_doneEvent, state) => {
@@ -487,7 +487,7 @@ class BrowserApp {
             if (!validFixture) cleanupDownloadArtifacts(smoke.destination);
             console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=${validFixture ? state : state === "completed" ? "invalid" : state}`);
           });
-          console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=selected`);
+          console.log(`[roomtrail-download-smoke] decision=${smoke.mode} state=selected reason=${smoke.reason || "none"}`);
           if (smoke.mode === "accept") item.setSavePath(smoke.destination);
           else { cleanupDownloadArtifacts(smoke.destination); item.cancel(); }
           return;

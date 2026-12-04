@@ -63,8 +63,9 @@ function validateOwnedDownloadDirectory(hook, { tempDir = os.tmpdir(), fileSyste
     if (!directory.isDirectory() || directory.isSymbolicLink()) return false;
     const realOwned = fileSystem.realpathSync.native(hook.ownedDir);
     const realTemp = fileSystem.realpathSync.native(tempDir);
+    const realDestination = path.win32.join(realOwned, DOWNLOAD_SMOKE_FILENAME);
     return path.win32.dirname(realOwned).toLowerCase() === path.win32.resolve(realTemp).toLowerCase()
-      && containedPath(realOwned, hook.destination, path.win32);
+      && containedPath(realOwned, realDestination, path.win32);
   } catch {
     return false;
   }
@@ -72,8 +73,10 @@ function validateOwnedDownloadDirectory(hook, { tempDir = os.tmpdir(), fileSyste
 
 function decideDownloadSmoke(hook, downloadUrls) {
   if (!hook || hook.mode === "normal") return { mode: "normal" };
+  if (hook.mode === "reject") return hook;
   const chain = Array.isArray(downloadUrls) ? downloadUrls : [downloadUrls];
-  if (!["accept", "cancel"].includes(hook.mode) || chain.length !== 1 || chain[0] !== hook.sourceUrl) return { mode: "reject" };
+  if (!["accept", "cancel"].includes(hook.mode)) return { mode: "reject", reason: "invalid-hook" };
+  if (!chain.length || chain.some(url => url !== hook.sourceUrl)) return { mode: "reject", reason: "source-chain" };
   return hook;
 }
 
