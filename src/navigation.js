@@ -34,6 +34,7 @@ function isAllowedPageNavigation(value) {
   return value === HOME_URL || isWebURL(value);
 }
 
+// Preserve common embedded-document schemes without permitting external-protocol frame launches.
 function isAllowedSubframeNavigation(value) {
   if (isWebURL(value)) return true;
   try {
