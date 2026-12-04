@@ -13,6 +13,7 @@ const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeUnprotectedSites, normal
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 const { installSingleInstanceGuard } = require("./single-instance");
+const { hasWorkspaceTabCapacity } = require("./workspace-tabs");
 
 const emitWarning = process.emitWarning.bind(process);
 process.emitWarning = (warning, ...args) => {
@@ -419,6 +420,7 @@ class BrowserApp {
   }
   async createTab(target = HOME_URL, { activate = true, pendingUrl = "" } = {}) {
     const workspace = this.activeWorkspace();
+    if (!workspace || !hasWorkspaceTabCapacity(this.tabs, workspace.id)) return null;
     const view = new WebContentsView({
       webPreferences: {
         partition: workspace.partition,
