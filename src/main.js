@@ -160,6 +160,7 @@ class BrowserApp {
     this.activeTabId = null;
     this.downloadSessions = new Set();
     this.clearingWorkspaceIds = new Set();
+    this.toolbarRecoveryAttempted = false;
     this.downloadSmokeHook = loadDownloadSmokeHook();
     this.legalWindow = null;
     this.window = new BaseWindow({
@@ -180,6 +181,9 @@ class BrowserApp {
     });
     this.toolbar.webContents.on("before-input-event", (event, input) => {
       this.handlePageZoomShortcut(event, input);
+    });
+    this.toolbar.webContents.on("render-process-gone", (_event, details) => {
+      this.recoverToolbarAfterCrash(details);
     });
     this.toolbar.webContents.loadURL(TOOLBAR_URL).then(() => this.window.show());
     this.window.on("resize", () => this.layout());
@@ -256,10 +260,27 @@ class BrowserApp {
   markTabForDestruction(tab) {
     tab.intentionalDestruction = true;
   }
+  recoverToolbarAfterCrash(details) {
+    if (details?.reason === "clean-exit" || this.toolbarRecoveryAttempted
+      || !this.window || this.window.isDestroyed() || this.toolbar.webContents.isDestroyed()) return false;
+    this.toolbarRecoveryAttempted = true;
+    this.toolbar.webContents.loadURL(TOOLBAR_URL).then(() => {
+      this.layout();
+      this.sendState();
+    }).catch(() => console.error("Roomtrail could not recover the toolbar renderer."));
+    return true;
+  }
   crashActivePageForSmoke() {
     const tab = this.activeTab();
     if (!tab || tab.view.webContents.isDestroyed()) return false;
     tab.view.webContents.forcefullyCrashRenderer();
+    return true;
+  }
+  crashToolbarForSmoke() {
+    if (this.toolbar.webContents.isDestroyed()) return false;
+    setImmediate(() => {
+      if (!this.toolbar.webContents.isDestroyed()) this.toolbar.webContents.forcefullyCrashRenderer();
+    });
     return true;
   }
   reloadActiveTab() {
@@ -655,6 +676,8 @@ function registerIPC() {
   if (app.commandLine.hasSwitch("roomtrail-smoke-renderer-crash")) {
     ipcMain.handle("browser:smoke-crash-active-page", event =>
       fromToolbar(event) && browserApp.crashActivePageForSmoke());
+    ipcMain.handle("browser:smoke-crash-toolbar", event =>
+      fromToolbar(event) && browserApp.crashToolbarForSmoke());
   }
   ipcMain.handle("browser:open-legal", event => fromToolbar(event) && browserApp.openLegal());
   ipcMain.handle("browser:navigate", (event, value) => fromToolbar(event) && browserApp.navigate(value));
