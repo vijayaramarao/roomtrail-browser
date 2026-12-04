@@ -9,7 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
-const { MAX_WORKSPACES, normalizeWorkspaceRecords, readWorkspaceSettings } = require("./workspace-records");
+const { MAX_WORKSPACES, loadWorkspaceSettings, normalizeWorkspaceRecords, writeWorkspaceSettings } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 
@@ -105,7 +105,7 @@ function loadBlocker() {
 
 function loadWorkspaces() {
   try {
-    const parsed = readWorkspaceSettings(dataFile());
+    const parsed = loadWorkspaceSettings(dataFile());
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
     const savedActiveWorkspaceId = Array.isArray(parsed) ? "" : parsed.activeWorkspaceId;
     const records = normalizeWorkspaceRecords(list, savedActiveWorkspaceId);
@@ -145,15 +145,7 @@ function loadWorkspaces() {
   return { workspaces: defaults, activeWorkspaceId: defaults[0].id };
 }
 function saveWorkspaces(list, activeWorkspaceId) {
-  const file = dataFile();
-  const temporary = `${file}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.tmp`;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  try {
-    fs.writeFileSync(temporary, JSON.stringify({ activeWorkspaceId, workspaces: list }, null, 2), { mode: 0o600 });
-    fs.renameSync(temporary, file);
-  } finally {
-    try { fs.rmSync(temporary, { force: true }); } catch {}
-  }
+  writeWorkspaceSettings(dataFile(), { activeWorkspaceId, workspaces: list });
 }
 class BrowserApp {
   constructor() {
