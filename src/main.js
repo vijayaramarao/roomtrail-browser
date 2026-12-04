@@ -9,6 +9,7 @@ const { ElectronBlocker } = require("@ghostery/adblocker-electron");
 const { normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning } = require("./navigation");
 const { DOWNLOAD_SMOKE_SWITCH, resolveDownloadSmokeHook, validateOwnedDownloadDirectory, decideDownloadSmoke, verifyDownloadFixture, cleanupDownloadArtifacts } = require("./downloads");
 const { denySessionPermissions } = require("./permissions");
+const { MAX_WORKSPACES, normalizeWorkspaceRecords } = require("./workspace-records");
 const { normalizeWorkspaceIdentities } = require("./workspace-identities");
 const { normalizeWorkspacePartitions } = require("./workspace-partitions");
 
@@ -106,21 +107,20 @@ function loadWorkspaces() {
   try {
     const parsed = JSON.parse(fs.readFileSync(dataFile(), "utf8"));
     const list = Array.isArray(parsed) ? parsed : parsed.workspaces;
-    const valid = Array.isArray(list) ? list.filter(w =>
-      w && typeof w.name === "string" && typeof w.partition === "string"
-    ).map(w => ({
+    const savedActiveWorkspaceId = Array.isArray(parsed) ? "" : parsed.activeWorkspaceId;
+    const records = normalizeWorkspaceRecords(list, savedActiveWorkspaceId);
+    const valid = records.workspaces.map(w => ({
       ...w,
       unprotectedSites: Array.isArray(w.unprotectedSites) ? w.unprotectedSites.filter(host => typeof host === "string" && host.length <= 253).map(host => host.toLowerCase()) : [],
       restoreTabs: w.restoreTabs === true,
       savedTabs: w.restoreTabs === true && Array.isArray(w.savedTabs) ? w.savedTabs.map(sanitizeSavedURL).filter(Boolean).slice(0, 50) : [],
       selectedTab: Number.isInteger(w.selectedTab) && w.selectedTab >= 0 ? w.selectedTab : 0
-    })) : [];
+    }));
     if (valid.length) {
-      const savedActiveWorkspaceId = Array.isArray(parsed) ? "" : parsed.activeWorkspaceId;
       const identified = normalizeWorkspaceIdentities(valid, savedActiveWorkspaceId, newId);
       const partitioned = normalizeWorkspacePartitions(identified.workspaces, newWorkspacePartition);
       const normalized = { activeWorkspaceId: identified.activeWorkspaceId, workspaces: partitioned.workspaces };
-      const needsRewrite = Array.isArray(parsed) || identified.changed || partitioned.changed || JSON.stringify(parsed) !== JSON.stringify(normalized);
+      const needsRewrite = Array.isArray(parsed) || records.changed || identified.changed || partitioned.changed || JSON.stringify(parsed) !== JSON.stringify(normalized);
       if (needsRewrite) {
         // Rewrite legacy/current settings immediately so sensitive URL components
         // do not remain on disk until a later user action happens to save state.
@@ -525,7 +525,7 @@ class BrowserApp {
   }
   async addWorkspace(name) {
     const clean = String(name || "").trim().slice(0, 32);
-    if (!clean || this.workspaces.length >= 8) return;
+    if (!clean || this.workspaces.length >= MAX_WORKSPACES) return;
     const workspace = { id: newId(), name: clean, partition: newWorkspacePartition(), unprotectedSites: [], restoreTabs: false, savedTabs: [], selectedTab: 0 };
     this.workspaces.push(workspace);
     this.activeWorkspaceId = workspace.id;
