@@ -89,6 +89,17 @@ test("writes settings through one flushed temp file before atomic replacement", 
   });
 });
 
+test("rejects an oversized save before touching committed or temporary settings", () => {
+  withSettingsFile('{"committed":true}', file => {
+    const temporary = temporaryWorkspaceSettingsFile(file);
+    fs.writeFileSync(temporary, '{"pending":true}');
+    const oversized = { value: "x".repeat(MAX_WORKSPACE_FILE_BYTES) };
+    assert.throws(() => writeWorkspaceSettings(file, oversized), { code: "ERR_ROOMTRAIL_WORKSPACE_SETTINGS_TOO_LARGE" });
+    assert.equal(fs.readFileSync(file, "utf8"), '{"committed":true}');
+    assert.equal(fs.readFileSync(temporary, "utf8"), '{"pending":true}');
+  });
+});
+
 test("a failed replacement preserves the committed settings and cleans its temp file", () => {
   withSettingsFile('{"committed":true}', file => {
     const io = { ...fs, renameSync: () => { throw new Error("simulated interruption"); } };
