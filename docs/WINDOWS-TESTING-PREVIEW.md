@@ -17,6 +17,12 @@ security-update SLA, or guarantee that preview profiles will migrate to a later
 build. Updates are manual: download and verify each new prerelease separately.
 Do not mix assets from different tags.
 
+For maintainers, a manual candidate workflow run must be selected from `main`
+and supplied the reviewed commit's full 40-character lowercase SHA. The build
+checks that this value matches both the workflow revision and checkout before
+installing dependencies. That binding prevents a wrong-ref candidate build; it
+does not replace code review or authorize publication.
+
 ## Five-minute evaluation
 
 1. Create two workspaces.
