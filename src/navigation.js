@@ -34,6 +34,11 @@ function isAllowedPageNavigation(value) {
   return value === HOME_URL || isWebURL(value);
 }
 
+// Preserve compatible embedded-document schemes while preventing unsafe or external-protocol frame launches.
+function isAllowedSubframeNavigation(value) {
+  return value === "about:blank" || value === "about:srcdoc" || isWebURL(value);
+}
+
 function hostnameOf(value) {
   try {
     return isWebURL(value) ? new URL(value).hostname.toLowerCase().replace(/\.$/, "") : "";
@@ -116,4 +121,4 @@ function sanitizeNavigationWarning(value) {
   return `Page failed to load (${error}).`;
 }
 
-module.exports = { MAX_DOWNLOAD_FILENAME_BYTES, MAX_SAVED_URL_BYTES, normalizedURL, isWebURL, isAllowedPageNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
+module.exports = { MAX_DOWNLOAD_FILENAME_BYTES, MAX_SAVED_URL_BYTES, normalizedURL, isWebURL, isAllowedPageNavigation, isAllowedSubframeNavigation, hostnameOf, sanitizeSavedURL, isWorkspacePartition, safeDownloadFilename, formatFilterDebug, sanitizeNavigationWarning };
