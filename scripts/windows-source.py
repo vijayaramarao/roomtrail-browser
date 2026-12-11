@@ -121,12 +121,14 @@ with ZipFile(bundle, "w") as archive:
         archive.write(path, path.name)
 notes = assets / "RELEASE-NOTES.md"
 notes.write_text(
-    f"# Roomtrail {version} — Windows x64 testing prerelease\n\n"
+    f"# Roomtrail {version} — limited Windows x64 testing preview\n\n"
     "Project maintainer: VijayaRamarao BANDLA.\n\n"
-    f"Source revision: `{revision}`. Unsigned experimental installer; use dummy data. "
-    "No account, payment, automatic updates, or independent security audit. "
+    f"Source revision: `{revision}`. This is not a public beta or stable release and is not suitable for sensitive use. "
+    "Unsigned experimental installer; use a disposable test environment and dummy data. "
+    "There is no account, payment, automatic update path, supported release line, compatibility guarantee, security-update SLA, or independent security audit. "
     "The sources ZIP contains the app, notices, build inputs and component archives. "
-    "See README.md in the app source for the five-minute workspace test.\n",
+    "See docs/WINDOWS-TESTING-PREVIEW.md in the app source for verification and the five-minute workspace test. "
+    "Use Discord for informal discussion, GitHub Issues for durable feedback, and private vulnerability reporting for security concerns.\n",
     encoding="utf-8")
 (assets / "SHA256SUMS.txt").write_text("".join(
     f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"

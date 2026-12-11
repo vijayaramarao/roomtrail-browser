@@ -21,8 +21,22 @@ for name in sorted(expected):
         lines.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {name}")
 if sorted(lines) != sorted((root / "SHA256SUMS.txt").read_text().splitlines()):
     raise ValueError("Downloaded candidate checksum mismatch")
-if revision not in (root / "RELEASE-NOTES.md").read_text(encoding="utf-8"):
+release_notes = (root / "RELEASE-NOTES.md").read_text(encoding="utf-8")
+if revision not in release_notes:
     raise ValueError("Release notes do not identify this commit")
+required_notes = {
+    "limited Windows x64 testing preview",
+    "not a public beta or stable release",
+    "not suitable for sensitive use",
+    "Unsigned experimental installer",
+    "no account, payment, automatic update path",
+    "Discord",
+    "GitHub Issues",
+    "private vulnerability reporting",
+}
+missing_notes = sorted(phrase for phrase in required_notes if phrase not in release_notes)
+if missing_notes:
+    raise ValueError(f"Release notes omit preview warning or feedback route: {missing_notes}")
 
 with ZipFile(root / bundle) as archive:
     if archive.testzip() is not None:

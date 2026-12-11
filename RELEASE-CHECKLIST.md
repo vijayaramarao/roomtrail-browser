@@ -2,6 +2,10 @@
 
 Status: early community build; not ready for sensitive use or general release. The current change passes focused Windows installer/app checks and an independent diff review; broad security, real-site, actual release migration, and release-process gates remain.
 
+## Limited testing preview posture
+
+A reviewed commit may be offered as a free GitHub prerelease before the public-beta gates are complete, but only as an unsigned Windows x64 testing preview. Its notes and [tester guide](docs/WINDOWS-TESTING-PREVIEW.md) must say that it is experimental, not a beta or stable release, not suitable for sensitive use, manually updated, and unsupported without compatibility or security-update commitments. Discord is for informal discussion, GitHub Issues are the durable feedback record, and vulnerabilities use private reporting. Publishing such a preview does not close any unchecked gate below.
+
 ## Prepared
 
 - [x] GPL-3.0-or-later source licence and project copyright/contributor statement.
