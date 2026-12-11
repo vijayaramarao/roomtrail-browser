@@ -9,6 +9,6 @@ Thanks for helping make Roomtrail useful and privacy-respecting. Bug reports, re
 - Filter-list changes must record upstream versions/commit and preserve required attribution; browser releases must not download new rules automatically.
 - Do not claim security/privacy guarantees unsupported by the implementation.
 
-For contributor questions and informal discussion, join the [Roomtrail Discord](https://discord.gg/VBMCheh7n).
+For contributor questions and informal discussion, join the [Roomtrail Discord](https://discord.gg/VBMCheh7n). Keep durable bugs and feature requests in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues). Preview testers should follow the [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md).
 
 For security-sensitive vulnerabilities, do not open a public issue with exploit details. Use the enabled private vulnerability reporting form described in [SECURITY.md](SECURITY.md).

@@ -1,8 +1,8 @@
 # Roomtrail
 
-Roomtrail is an open-source experiment toward a simpler, privacy-first desktop browser, with workspaces as a possible differentiator. It is early software, not a finished or security-reviewed browser.
+Roomtrail is an open-source experiment toward a simpler, privacy-first desktop browser, with workspaces as a possible differentiator. It is early software, not a finished or security-reviewed browser. Limited unsigned testing previews may be offered for evaluation; they are not public beta or stable releases and are not suitable for sensitive use.
 
-Licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party credit details are in [COPYRIGHT.md](COPYRIGHT.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [DEPENDENCY_ATTRIBUTIONS.md](DEPENDENCY_ATTRIBUTIONS.md). The app includes a **Legal** control intended to display the GPL text and notices offline; verify it in a packaged build before release.
+Licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party credit details are in [COPYRIGHT.md](COPYRIGHT.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [DEPENDENCY_ATTRIBUTIONS.md](DEPENDENCY_ATTRIBUTIONS.md). The app includes a **Legal** control that packaged Windows CI verifies displays the GPL text and notices offline.
 
 Project maintainer: VijayaRamarao BANDLA.
 
@@ -12,6 +12,8 @@ Official binary prereleases belong on the free [Releases page](https://github.co
 If no prerelease lists a Windows installer, use the source path below. No payment or
 GitHub login is needed for public release assets or the [main source ZIP](https://github.com/vijayaramarao/roomtrail-browser/archive/refs/heads/main.zip).
 CI artifacts are temporary development builds, not official downloads.
+
+Before using an installer, read the [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md), verify it against the release's `SHA256SUMS.txt`, expect an unsigned-installer warning, and use only a disposable test environment with dummy data.
 
 Extract the source ZIP, open PowerShell in the folder containing `package.json`,
 and use Node.js 22 with npm:
@@ -56,7 +58,7 @@ Maintainers and testers can create a constrained, privacy-safe compatibility rep
 
 The [manual Windows accessibility protocol](docs/WINDOWS-ACCESSIBILITY-TESTING.md) provides privacy-safe, repeatable keyboard, focus, screen-reader, Contrast theme, zoom, and error-announcement checks. It is a test plan, not a claim that the review has been run or passed. The [actual prior-release migration protocol](docs/WINDOWS-PRIOR-RELEASE-MIGRATION.md) similarly defines bounded evidence for a future official-release upgrade; the existing synthetic CI upgrade does not complete that gate.
 
-Join the [Roomtrail Discord](https://discord.gg/VBMCheh7n) for community questions and discussion. Report vulnerabilities privately through [GitHub](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new), not in Discord.
+Join the [Roomtrail Discord](https://discord.gg/VBMCheh7n) for informal community questions and discussion. Keep durable bug and feature reports in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues), following the [testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md). Report vulnerabilities privately through [GitHub](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new), not in Discord or a public issue.
 
 ## Status
 

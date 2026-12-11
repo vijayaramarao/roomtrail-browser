@@ -8,13 +8,13 @@ This is a maintainer compliance review, not legal advice, a lawyer's opinion, or
 ## Addressed in this review
 
 - Project license is GPL-3.0-or-later; package metadata, source-level SPDX identifiers, and a project copyright/contributor statement are present.
-- A visible **Legal** control is implemented in source with copyright, GPL freedoms, no-warranty notice, full GPL text, and third-party notices. Its runtime/package behavior remains unverified.
+- A visible **Legal** control is implemented in source with copyright, GPL freedoms, no-warranty notice, full GPL text, and third-party notices. Packaged Windows CI verifies that it opens and displays those bundled texts offline.
 - EasyList and EasyPrivacy files retain upstream headers and commit/version identity. The project elects the EasyList repository's GPL option and credits the EasyList authors.
 - Runtime npm package versions have their package-provided license texts copied into `licenses/runtime/`. Electron's MIT license and Chromium credits catalogue are included. The NSIS license matrix is also copied from the upstream notice page.
 - `DEPENDENCY_ATTRIBUTIONS.md` inventories all packages in `package-lock.json` with versions, declared license metadata, source links, and runtime/build classification. Build-only tool and workflow credits are in `THIRD_PARTY_NOTICES.md`.
 - Contribution terms state that contributors retain copyright and license accepted contributions under GPL-3.0-or-later; no assignment is requested.
 - Privacy notes describe search-provider/site requests, local filter processing, per-workspace storage, and the download save prompt. Release and security documentation avoid claiming anonymity or a supported security-update promise.
-- The Windows workflow now places a source-revision pointer and license/attribution bundle alongside the unsigned installer artifact; verify this in a successful run before distribution.
+- The Windows workflow verifies the four-file public candidate set, checksums, exact source revision, and license/attribution bundle alongside the unsigned installer.
 
 ## Still needs human/legal confirmation before a public release
 
@@ -27,4 +27,4 @@ This is a maintainer compliance review, not legal advice, a lawyer's opinion, or
 
 ## Current release posture
 
-No signed stable release or paid product is represented as available. Windows CI artifacts are temporary unsigned development previews. Real-site compatibility, clean install/update/uninstall, and independent security review remain outstanding; see `RELEASE-CHECKLIST.md`.
+No signed stable release, public beta, supported release line, or paid product is represented as available. A reviewed GitHub prerelease may be offered as a limited unsigned Windows testing preview. CI verifies clean install, a synthetic upgrade, uninstall/profile-retention boundaries, and the matching public asset set. Migration from an actual prior release, broader real-site compatibility, signing, and independent security review remain outstanding; see `RELEASE-CHECKLIST.md`.

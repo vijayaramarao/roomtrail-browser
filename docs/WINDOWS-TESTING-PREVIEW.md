@@ -1,0 +1,43 @@
+# Windows testing preview
+
+Roomtrail may publish a free, unsigned Windows x64 testing preview through its
+[GitHub Releases](https://github.com/vijayaramarao/roomtrail-browser/releases).
+It is experimental evaluation software, not a public beta or stable release,
+and is not suitable for sensitive use.
+
+## Before installing
+
+- Download only from the project's GitHub Releases page and confirm the release is marked as a prerelease.
+- Verify the installer against `SHA256SUMS.txt`. The release notes identify the exact source revision, and the matching sources ZIP is published alongside it.
+- Expect Windows to warn that the installer is unsigned. There is no trusted automatic update path.
+- Use a disposable Windows account or test machine and dummy data only.
+
+There is no supported release line, compatibility guarantee, support promise,
+security-update SLA, or guarantee that preview profiles will migrate to a later
+build. Updates are manual: download and verify each new prerelease separately.
+Do not mix assets from different tags.
+
+## Five-minute evaluation
+
+1. Create two workspaces.
+2. Open `example.com` in each.
+3. Pause filtering in one workspace only.
+4. Switch back and confirm filtering remains enabled in the other workspace.
+
+## Send useful feedback
+
+Use [Discord](https://discord.gg/VBMCheh7n) for informal discussion and
+[GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues) for
+durable bug and feature reports. Include the release tag and source revision,
+Windows version and architecture, steps, expected and actual results, and
+whether restarting changes the result.
+
+Never post credentials, full personal URLs, page contents, browsing history,
+profiles, crash dumps, private screenshots, or client information. Report
+security vulnerabilities through
+[private vulnerability reporting](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new),
+not Discord or a public issue.
+
+Uninstalling Roomtrail keeps its profile and downloads by default. Manually
+deleting the Roomtrail user-data folder is permanent and should be done only
+after confirming nothing in it is needed.
