@@ -33,10 +33,10 @@ for (const url of ["https://example.com/", "http://127.0.0.1/", "about:blank"]) 
 for (const url of ["file:///private.txt", "mailto:test@example.invalid", "tel:+61000000000", "sms:+61000000000?body=test", "intent://test/#Intent;scheme=https;end", "ms-settings:privacy", "ftp://127.0.0.1/test", "data:text/plain,test", "javascript:void 0", "roomtrail-test://target", "about:srcdoc", "C:\\\\private.txt", ""]) {
   assert.equal(isAllowedPageNavigation(url), false, `page navigation must reject: ${url}`);
 }
-for (const url of ["https://example.com/frame", "http://127.0.0.1/frame", "about:blank", "about:blank#frame", "about:srcdoc", "data:text/html,frame", "blob:https://example.com/id"]) {
+for (const url of ["https://example.com/frame", "http://127.0.0.1/frame", "about:blank", "about:srcdoc"]) {
   assert.equal(isAllowedSubframeNavigation(url), true, `subframe navigation must preserve compatible content: ${url}`);
 }
-for (const url of ["file:///private.txt", "mailto:test@example.invalid", "tel:+61000000000", "sms:+61000000000?body=test", "intent://test/#Intent;scheme=https;end", "ms-settings:privacy", "ftp://127.0.0.1/test", "roomtrail-test://target", "javascript:void 0", "about:config", ""]) {
+for (const url of ["file:///private.txt", "mailto:test@example.invalid", "tel:+61000000000", "sms:+61000000000?body=test", "intent://test/#Intent;scheme=https;end", "ms-settings:privacy", "ftp://127.0.0.1/test", "data:text/html,frame", "blob:https://example.com/id", "roomtrail-test://target", "javascript:void 0", "about:blank#frame", "about:config", ""]) {
   assert.equal(isAllowedSubframeNavigation(url), false, `subframe navigation must reject: ${url}`);
 }
 

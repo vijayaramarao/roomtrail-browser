@@ -34,16 +34,9 @@ function isAllowedPageNavigation(value) {
   return value === HOME_URL || isWebURL(value);
 }
 
-// Preserve common embedded-document schemes while preventing external-protocol frame launches.
+// Preserve compatible embedded-document schemes while preventing unsafe or external-protocol frame launches.
 function isAllowedSubframeNavigation(value) {
-  if (isWebURL(value)) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === "data:" || url.protocol === "blob:"
-      || (url.protocol === "about:" && ["blank", "srcdoc"].includes(url.pathname));
-  } catch {
-    return false;
-  }
+  return value === "about:blank" || value === "about:srcdoc" || isWebURL(value);
 }
 
 function hostnameOf(value) {

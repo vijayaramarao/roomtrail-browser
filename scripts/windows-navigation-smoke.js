@@ -224,7 +224,15 @@ const diagnostics = [];
   assert.equal(counts.sideEffect, 0, "unsupported navigation must not cause the fixture side effect");
 
   const compatibleFrames = await page.evaluate(`(async () => {
-    const load = (kind, value, marker) => new Promise(resolve => {
+    const blank = await new Promise(resolve => {
+      const frame = document.createElement("iframe");
+      frame.src = "about:blank";
+      frame.addEventListener("load", () => resolve(frame.contentWindow?.location.href || ""), { once: true });
+      document.body.append(frame);
+      setTimeout(() => resolve(""), 1500);
+    });
+    const srcdoc = await new Promise(resolve => {
+      const marker = "ROOMTRAIL_SRCDOC_FRAME";
       const frame = document.createElement("iframe");
       const receive = event => {
         if (event.source !== frame.contentWindow || event.data !== marker) return;
@@ -232,23 +240,21 @@ const diagnostics = [];
         resolve(marker);
       };
       window.addEventListener("message", receive);
-      if (kind === "srcdoc") frame.srcdoc = value;
-      else frame.src = value;
+      frame.srcdoc = "<script>parent.postMessage('ROOMTRAIL_SRCDOC_FRAME','*')</" + "script>";
       document.body.append(frame);
       setTimeout(() => {
         window.removeEventListener("message", receive);
         resolve("");
       }, 1500);
     });
-    const data = await load("src", "data:text/html,<script>parent.postMessage('ROOMTRAIL_DATA_FRAME','*')</" + "script>", "ROOMTRAIL_DATA_FRAME");
-    const srcdoc = await load("srcdoc", "<script>parent.postMessage('ROOMTRAIL_SRCDOC_FRAME','*')</" + "script>", "ROOMTRAIL_SRCDOC_FRAME");
-    const blobUrl = URL.createObjectURL(new Blob(["<script>parent.postMessage('ROOMTRAIL_BLOB_FRAME','*')</" + "script>"], { type: "text/html" }));
-    const blob = await load("src", blobUrl, "ROOMTRAIL_BLOB_FRAME");
-    URL.revokeObjectURL(blobUrl);
-    return { data, srcdoc, blob };
+    return { blank, srcdoc };
   })()`);
-  assert.deepEqual(compatibleFrames, { data: "ROOMTRAIL_DATA_FRAME", srcdoc: "ROOMTRAIL_SRCDOC_FRAME", blob: "ROOMTRAIL_BLOB_FRAME" }, "compatible data, srcdoc, and blob subframes must still load");
+  assert.deepEqual(compatibleFrames, { blank: "about:blank", srcdoc: "ROOMTRAIL_SRCDOC_FRAME" }, "compatible about:blank and about:srcdoc subframes must still load");
 
+  const blockedDataTarget = `data:text/html,<p>ROOMTRAIL_DATA_FRAME</p><img src="http://127.0.0.1:${server.address().port}/side-effect">`;
+  const blockedBlobTarget = await page.evaluate(`URL.createObjectURL(new Blob([
+    '<p>ROOMTRAIL_BLOB_FRAME</p><img src="http://127.0.0.1:${server.address().port}/side-effect">'
+  ], { type: "text/html" }))`);
   for (const [name, target] of [
     ["file", localFileURL],
     ["mailto", "mailto:roomtrail@example.invalid"],
@@ -257,13 +263,18 @@ const diagnostics = [];
     ["intent", "intent://roomtrail-subframe-smoke/#Intent;scheme=https;end"],
     ["settings", "ms-settings:privacy"],
     ["ftp", "ftp://127.0.0.1/roomtrail-subframe-smoke"],
+    ["data", blockedDataTarget],
+    ["blob", blockedBlobTarget],
     ["custom", "roomtrail-test://external/subframe"],
+    ["redirect-data", `http://127.0.0.1:${server.address().port}/redirect?target=${encodeURIComponent(blockedDataTarget)}`],
+    ["redirect-blob", `http://127.0.0.1:${server.address().port}/redirect?target=${encodeURIComponent(blockedBlobTarget)}`],
     ["redirect-custom", `http://127.0.0.1:${server.address().port}/redirect?target=${encodeURIComponent("roomtrail-test://external/subframe-redirect")}`]
   ]) {
     await assertSubframeContained(`subframe-${name}`, target);
   }
+  await page.evaluate(`URL.revokeObjectURL(${JSON.stringify(blockedBlobTarget)})`);
 
-  process.stdout.write(`Navigation policy passed: ${classifications.join(", ")}; valid HTTP recovery preserved tab/workspace/WebContents identity; compatible local subframes loaded and unsupported subframe schemes were contained.\n`);
+  process.stdout.write(`Navigation policy passed: ${classifications.join(", ")}; valid HTTP recovery preserved tab/workspace/WebContents identity; compatible about:blank/srcdoc subframes loaded and unsupported direct/redirect subframe schemes were contained.\n`);
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   if (diagnostics.length) process.stderr.write(diagnostics.join(""));
