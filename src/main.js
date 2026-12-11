@@ -479,9 +479,10 @@ class BrowserApp {
       else if (key === "w") { event.preventDefault(); this.closeTab(tab.id); }
       else if (key === "r") { event.preventDefault(); this.reloadActiveTab(); }
     });
-    const enforcePageNavigationPolicy = (event, details) => {
-      const url = typeof details === "string" ? details : details?.url;
-      const isMainFrame = details?.isMainFrame !== false;
+    const enforcePageNavigationPolicy = (event, details, _isInPlace, legacyIsMainFrame) => {
+      const legacyEvent = typeof details === "string";
+      const url = legacyEvent ? details : details?.url;
+      const isMainFrame = legacyEvent ? legacyIsMainFrame !== false : details?.isMainFrame !== false;
       if (isMainFrame ? isAllowedPageNavigation(url) : isAllowedSubframeNavigation(url)) return;
       event.preventDefault();
       if (isMainFrame) {
