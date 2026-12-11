@@ -91,7 +91,12 @@ the checksums, commit and source manifest before reporting success.
 ## Publishing a free testing prerelease
 
 Use a reviewed release commit on main, not a PR merge ref. Run Windows build
-via workflow_dispatch at that revision. Only after the component review is
+via workflow_dispatch from `main`, entering that commit's full 40-character
+lowercase SHA in the required `reviewed_revision` field. The workflow fails
+before dependency installation unless the selected ref, event revision,
+operator-entered revision, and checkout agree. This prevents an accidental
+candidate build from another ref; it does not prove that human review occurred
+or grant release authority. Only after the component review is
 complete and the workflow passes, download and extract its artifact. Compare
 the revision in RELEASE-NOTES.md to the release tag and verify every entry
 in SHA256SUMS.txt (PowerShell: Get-FileHash -Algorithm SHA256 <file>).
