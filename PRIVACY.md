@@ -24,6 +24,10 @@ These notes describe the current early build and must be updated whenever behavi
 - You can pause/resume filtering for an exact hostname in a workspace. While paused, filtering is skipped for pages on that hostname and all requests they make, including requests to third-party hosts; this can allow ads or trackers. The setting reloads the page, is saved locally, and is not sent anywhere. Roomtrail refuses to add more than 100 exceptions per workspace but always permits resuming filtering for an existing entry. Persisted exceptions are normalized to canonical hostnames and deduplicated; invalid or pre-existing excess entries are removed when settings load. Subdomains are separate entries.
 - Filter rules are a frozen snapshot (EasyList version 202612011816, upstream commit `034fb9cffccab4979c8ff818fc7cdccbe919b159`, upstream last modified 01 Dec 2026 18:16 UTC). Roomtrail does not download filter lists or send browsing data to a filter provider. Rule updates arrive only in a reviewed app/source release; old releases become stale.
 
+## Manual data-flow evidence boundary
+
+A [privacy-safe manual Windows data-flow protocol](docs/WINDOWS-DATA-FLOW-REVIEW.md) and closed-schema local report generator cover fixed categories for search/site requests, filtering and exceptions, workspace persistence/restoration, clearing/uninstall retention, downloads, permissions, diagnostics/crash evidence, candidate/update paths, and third-party services. They permit only exact revision, bounded Windows/build metadata, enumerated outcomes, and explicit sanitization assertions. They exclude URLs, hostnames, paths, logs, screenshots, page content, browsing history, credentials, client data, network captures, artifact contents, and free-form notes. The protocol does not collect traffic, run tests, prove that review occurred, or close the broad privacy/data-flow gate.
+
 ## Future changes
 
 If an explicit user-controlled filter-update mechanism is added, document its network destination, request metadata, update cadence, integrity checks, and offline behavior here before enabling it. Review this notice for accuracy before any public release.
