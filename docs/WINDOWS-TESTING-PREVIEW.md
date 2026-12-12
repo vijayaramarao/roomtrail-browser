@@ -8,7 +8,7 @@ and is not suitable for sensitive use.
 ## Before installing
 
 - Download only from the project's GitHub Releases page and confirm the release is marked as a prerelease.
-- Verify the installer against `SHA256SUMS.txt`. The release notes identify the exact source revision, and the matching sources ZIP is published alongside it.
+- Verify all three entries in `SHA256SUMS.txt`. The release notes identify the exact source revision, and the matching sources ZIP is published alongside it. That ZIP includes `runtime-dependencies.cdx.json`, a runtime-only CycloneDX SBOM covered by its `SOURCE.txt` manifest; it is dependency evidence, not a vulnerability scan or guarantee that the candidate is safe.
 - Expect Windows to warn that the installer is unsigned. There is no trusted automatic update path.
 - Use a disposable Windows account or test machine and dummy data only.
 

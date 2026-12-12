@@ -33,6 +33,8 @@ jobs:
         run: python scripts/verify-preview-dispatch.py
       - name: Check preview dispatch binding
         run: python scripts/verify-preview-dispatch.test.py
+      - name: Check runtime SBOM validation
+        run: python scripts/runtime_sbom.test.py
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
