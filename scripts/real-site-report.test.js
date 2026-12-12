@@ -36,3 +36,10 @@ test("renders a bounded report without page or request data", () => {
   assert.match(report, /no full URLs, query strings, credentials, page titles\/content, request hosts, free-form notes, or browsing history/i);
   assert.doesNotMatch(report, /https:\/\//);
 });
+
+test("labels load-only evidence without claiming a human compatibility result", () => {
+  const report = renderReport({ revision: "abcdef123456abcdef123456abcdef123456abcd", windowsVersion: "10.0.26100 x64", generatedAt: "2026-12-03T00:00:00.000Z", observation: "load-only", results: [{ hostname: "example.com", errorCode: "", outcome: "unclear", pauseFixed: "not-tested" }] });
+  assert.match(report, /automated filters-on load only; visual compatibility was not assessed/i);
+  assert.match(report, /no person assessed page content or behavior/i);
+  assert.doesNotMatch(report, /Results are manual observations/i);
+});
