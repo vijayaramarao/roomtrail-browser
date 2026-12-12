@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Static policy checks for manual-candidate provenance attestations."""
+"""Static policy checks for PR CI and manual-candidate provenance."""
 from pathlib import Path
 import unittest
 
 
-WORKFLOW = Path(__file__).parents[1] / ".github/workflows/windows-build.yml"
+ROOT = Path(__file__).parents[1]
+PR_WORKFLOW = ROOT / ".github/workflows/windows-build.yml"
+PREVIEW_WORKFLOW = ROOT / ".github/workflows/windows-testing-preview.yml"
+PACKAGE_ACTION = ROOT / ".github/actions/windows-package/action.yml"
 
 
 def indented_block(text, heading, indent):
@@ -22,34 +25,77 @@ def indented_block(text, heading, indent):
 class WorkflowAttestationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.workflow = WORKFLOW.read_text(encoding="utf-8")
-        cls.package = indented_block(cls.workflow, "package", 2)
-        cls.attest = indented_block(cls.workflow, "attest-candidate", 2)
+        cls.pr = PR_WORKFLOW.read_text(encoding="utf-8")
+        cls.preview = PREVIEW_WORKFLOW.read_text(encoding="utf-8")
+        cls.action = PACKAGE_ACTION.read_text(encoding="utf-8")
 
-    def test_pull_request_package_job_remains_read_only(self):
-        top_permissions = indented_block(self.workflow, "permissions", 0)
+    def test_pull_request_workflow_has_only_applicable_read_only_work(self):
+        self.assertIn("  pull_request:\n", self.pr)
+        self.assertNotIn("workflow_dispatch", self.pr)
+        self.assertNotIn("if:", self.pr)
+        self.assertNotIn("attest", self.pr.lower())
+        self.assertNotIn("reviewed_revision", self.pr)
+        permissions = indented_block(self.pr, "permissions", 0)
+        self.assertEqual(
+            {line.strip() for line in permissions.splitlines() if line.strip()},
+            {"contents: read", "actions: read"},
+        )
+        self.assertEqual(self.pr.count("uses: ./.github/actions/windows-package"), 1)
+
+    def test_manual_preview_is_dispatch_only_and_runs_every_security_stage(self):
+        self.assertIn("  workflow_dispatch:\n", self.preview)
+        self.assertNotIn("pull_request", self.preview)
+        self.assertNotIn("if:", self.preview)
+        self.assertIn("run: python scripts/verify-preview-dispatch.py", self.preview)
+        self.assertEqual(self.preview.count("uses: ./.github/actions/windows-package"), 1)
+        self.assertIn("attest-candidate:", self.preview)
+
+    def test_attestation_permissions_are_manual_and_job_scoped(self):
+        top_permissions = indented_block(self.preview, "permissions", 0)
         self.assertEqual(
             {line.strip() for line in top_permissions.splitlines() if line.strip()},
             {"contents: read", "actions: read"},
         )
-        self.assertNotIn("id-token: write", self.package)
-        self.assertNotIn("attestations: write", self.package)
-
-    def test_attestation_job_is_manual_only_and_minimally_scoped(self):
-        self.assertIn("if: github.event_name == 'workflow_dispatch'", self.attest)
-        self.assertIn("needs: package", self.attest)
-        permissions = indented_block(self.attest, "permissions", 4)
+        package = indented_block(self.preview, "package", 2)
+        self.assertNotIn("id-token: write", package)
+        self.assertNotIn("attestations: write", package)
+        attest = indented_block(self.preview, "attest-candidate", 2)
+        permissions = indented_block(attest, "permissions", 4)
         self.assertEqual(
             {line.strip() for line in permissions.splitlines() if line.strip()},
             {"contents: read", "actions: read", "id-token: write", "attestations: write"},
         )
 
-    def test_verified_artifact_is_the_attested_subject(self):
-        self.assertIn("candidate-artifact-id: ${{ steps.upload.outputs.artifact-id }}", self.package)
-        self.assertIn("artifact-ids: ${{ needs.package.outputs.candidate-artifact-id }}", self.attest)
-        self.assertIn("uses: actions/attest-build-provenance@v3", self.attest)
-        self.assertIn("subject-path: candidate/*", self.attest)
-        self.assertIn("Verify downloaded checksums and source revision", self.package)
+    def test_shared_action_locks_full_package_and_candidate_verification(self):
+        expected_commands = [
+            "python scripts/verify-preview-dispatch.test.py",
+            "python scripts/workflow-attestation.test.py",
+            "python scripts/runtime_sbom.test.py",
+            "npm ci",
+            "npm run audit:runtime",
+            "npm run check",
+            "npm run check:privacy",
+            "npm run dist:win",
+            "node scripts/windows-navigation-smoke.js release/win-unpacked/Roomtrail.exe",
+            "node scripts/windows-download-smoke.js release/win-unpacked/Roomtrail.exe",
+            "node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe",
+            "python scripts/windows-source.py",
+            "./scripts/windows-installer-smoke.ps1",
+            "node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe",
+            "python scripts/verify-candidate.py candidate",
+        ]
+        positions = [self.action.index(command) for command in expected_commands]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(len(positions), len(set(positions)))
+
+    def test_exact_uploaded_artifact_is_downloaded_verified_and_attested(self):
+        self.assertIn("value: ${{ steps.upload.outputs.artifact-id }}", self.action)
+        self.assertIn("ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}", self.action)
+        self.assertIn('actions/artifacts/$ARTIFACT_ID/zip', self.action)
+        self.assertIn("candidate-artifact-id: ${{ steps.package.outputs.candidate-artifact-id }}", self.preview)
+        self.assertIn("artifact-ids: ${{ needs.package.outputs.candidate-artifact-id }}", self.preview)
+        self.assertIn("uses: actions/attest-build-provenance@v3", self.preview)
+        self.assertIn("subject-path: candidate/*", self.preview)
 
 
 if __name__ == "__main__":

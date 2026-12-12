@@ -1,0 +1,54 @@
+name: Windows testing preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_revision:
+        description: Full reviewed commit SHA selected on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    outputs:
+      candidate-artifact-id: ${{ steps.package.outputs.candidate-artifact-id }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Bind preview to exact reviewed main revision
+        env:
+          REVIEWED_REVISION: ${{ inputs.reviewed_revision }}
+        run: python scripts/verify-preview-dispatch.py
+      - name: Package and verify manual preview candidate
+        id: package
+        uses: ./.github/actions/windows-package
+        with:
+          github-token: ${{ github.token }}
+
+  attest-candidate:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download exact verified candidate
+        uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.package.outputs.candidate-artifact-id }}
+          path: candidate
+          merge-multiple: true
+      - name: Attest verified candidate build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: candidate/*

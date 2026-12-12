@@ -18,16 +18,22 @@ security-update SLA, or guarantee that preview profiles will migrate to a later
 build. Updates are manual: download and verify each new prerelease separately.
 Do not mix assets from different tags.
 
-For maintainers, a manual candidate workflow run must be selected from `main`
-and supplied the reviewed commit's full 40-character lowercase SHA. The build
-checks that this value matches both the workflow revision and checkout before
-installing dependencies. After the candidate's checksums, source revision, and
-source manifest pass, a separate manual-only job downloads that exact workflow
+For maintainers, the [Windows testing preview workflow](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-testing-preview.yml)
+is manual-only and must be selected from `main` and supplied the reviewed
+commit's full 40-character lowercase SHA. The build checks that this value
+matches both the workflow revision and checkout before installing dependencies.
+It then runs the same shared full package/test/candidate verification pipeline
+as pull-request Windows CI. After the candidate's checksums, source revision,
+and source manifest pass, a second required job downloads that exact workflow
 artifact and creates GitHub build-provenance attestations for all four files.
-The attestation job alone receives `id-token: write` and `attestations: write`;
-pull-request CI remains read-only. These controls prevent a wrong-ref candidate
-build and provide workflow provenance, but do not replace code review or
-authorize publication.
+A successful manual preview run has no skipped binding, package, verification,
+artifact, or attestation security steps. The attestation job alone receives
+`id-token: write` and `attestations: write`; the separate [pull-request Windows
+build workflow](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)
+contains only applicable read-only package/test work and has no manual binding
+or attestation job. These controls prevent a wrong-ref candidate build and
+provide workflow provenance, but do not replace code review or authorize
+publication.
 
 ## Five-minute evaluation
 

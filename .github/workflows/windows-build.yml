@@ -1,12 +1,6 @@
 name: Windows build
 
 on:
-  workflow_dispatch:
-    inputs:
-      reviewed_revision:
-        description: Full reviewed commit SHA selected on main
-        required: true
-        type: string
   pull_request:
     branches:
       - main
@@ -17,92 +11,14 @@ permissions:
 
 jobs:
   package:
-    outputs:
-      candidate-artifact-id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
-      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.builder-cache
     steps:
       - name: Check out source
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Bind manual preview build to reviewed main revision
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          REVIEWED_REVISION: ${{ inputs.reviewed_revision }}
-        run: python scripts/verify-preview-dispatch.py
-      - name: Check preview dispatch binding
-        run: python scripts/verify-preview-dispatch.test.py
-      - name: Check provenance attestation policy
-        run: python scripts/workflow-attestation.test.py
-      - name: Check runtime SBOM validation
-        run: python scripts/runtime_sbom.test.py
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - name: Package and verify pull-request candidate
+        uses: ./.github/actions/windows-package
         with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Audit shipped runtime dependency closure
-        run: npm run audit:runtime
-      - name: Check source syntax
-        run: npm run check
-      - name: Check privacy behavior
-        run: npm run check:privacy
-      - name: Build unsigned installer
-        run: npm run dist:win
-      - name: Check page-initiated navigation scheme policy
-        run: node scripts/windows-navigation-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Check packaged download cancellation, acceptance, and cleanup
-        run: node scripts/windows-download-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Check localhost navigation failure and recovery states
-        run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Include corresponding source and license notices
-        run: python scripts/windows-source.py
-      - name: Install, upgrade, uninstall, and retain existing profile
-        shell: pwsh
-        run: ./scripts/windows-installer-smoke.ps1
-      - name: Smoke-test packaged browser on a local fixture
-        run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
-      - name: Store installer for evaluation
-        id: upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: Roomtrail-windows-x64-unsigned
-          path: release/public/*
-          if-no-files-found: error
-          retention-days: 14
-      - name: Download candidate and verify its public assets
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > candidate.zip
-          python -m zipfile -e candidate.zip candidate
-      - name: Verify downloaded checksums and source revision
-        run: python scripts/verify-candidate.py candidate
-
-  attest-candidate:
-    if: github.event_name == 'workflow_dispatch'
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-      id-token: write
-      attestations: write
-    steps:
-      - name: Download verified candidate
-        uses: actions/download-artifact@v7
-        with:
-          artifact-ids: ${{ needs.package.outputs.candidate-artifact-id }}
-          path: candidate
-          merge-multiple: true
-      - name: Attest verified candidate build provenance
-        uses: actions/attest-build-provenance@v3
-        with:
-          subject-path: candidate/*
+          github-token: ${{ github.token }}
