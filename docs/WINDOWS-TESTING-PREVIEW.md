@@ -9,6 +9,7 @@ and is not suitable for sensitive use.
 
 - Download only from the project's GitHub Releases page and confirm the release is marked as a prerelease.
 - Verify all three entries in `SHA256SUMS.txt`. The release notes identify the exact source revision, and the matching sources ZIP is published alongside it. That ZIP includes `runtime-dependencies.cdx.json`, a runtime-only CycloneDX SBOM covered by its `SOURCE.txt` manifest; it is dependency evidence, not a vulnerability scan or guarantee that the candidate is safe.
+- If you use GitHub CLI, run `gh attestation verify <file> --repo vijayaramarao/roomtrail-browser` for each of the four downloaded files. Manual candidate builds attest the files only after candidate verification succeeds. This proves the file digest was produced by the repository's GitHub Actions workflow; it is not Windows code signing, human review, release authorization, or a safety guarantee.
 - Expect Windows to warn that the installer is unsigned. There is no trusted automatic update path.
 - Use a disposable Windows account or test machine and dummy data only.
 
@@ -20,8 +21,13 @@ Do not mix assets from different tags.
 For maintainers, a manual candidate workflow run must be selected from `main`
 and supplied the reviewed commit's full 40-character lowercase SHA. The build
 checks that this value matches both the workflow revision and checkout before
-installing dependencies. That binding prevents a wrong-ref candidate build; it
-does not replace code review or authorize publication.
+installing dependencies. After the candidate's checksums, source revision, and
+source manifest pass, a separate manual-only job downloads that exact workflow
+artifact and creates GitHub build-provenance attestations for all four files.
+The attestation job alone receives `id-token: write` and `attestations: write`;
+pull-request CI remains read-only. These controls prevent a wrong-ref candidate
+build and provide workflow provenance, but do not replace code review or
+authorize publication.
 
 ## Five-minute evaluation
 
