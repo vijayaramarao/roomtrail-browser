@@ -7,7 +7,7 @@ const path = require("node:path");
 const workflow = fs.readFileSync(path.join(__dirname, "..", ".github", "workflows", "windows-real-site-evidence.yml"), "utf8");
 
 test("real-site evidence is explicit manual dispatch only", () => {
-  assert.match(workflow, /^on:\n  workflow_dispatch:/m);
+  assert.match(workflow, /^on:\r?\n  workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /^  (pull_request|push|schedule):/m);
   assert.match(workflow, /contact_public_site:[\s\S]*default: false[\s\S]*type: boolean/);
   assert.match(workflow, /validate-real-site-dispatch\.js/);
@@ -22,7 +22,7 @@ test("workflow tests one validated host with the packaged app", () => {
 });
 
 test("workflow is read-only and publishes only short-lived sanitized Markdown", () => {
-  assert.match(workflow, /permissions:\n  contents: read\n/);
+  assert.match(workflow, /permissions:\r?\n  contents: read\r?\n/);
   assert.doesNotMatch(workflow, /\bwrite\b/);
   assert.match(workflow, /path: evidence\/real-site-report\.md/);
   assert.match(workflow, /retention-days: 3/);
