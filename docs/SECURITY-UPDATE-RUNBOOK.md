@@ -92,8 +92,9 @@ If one update spans both classes, apply both reviews.
    workflow permissions, executable steps, fetched tools, packaging output, and
    source/license evidence generation.
 4. Run `npm ci`, `npm run check`, and `npm run check:privacy`. Require
-   `npm run audit:runtime` to pass. This asks npm's advisory service to check
-   the production dependency closure at moderate severity or above; unlike an
+   `npm run audit:runtime` to pass. This compares npm's machine-readable full
+   and production-only reports, prints both classifications, and fails for a
+   production-closure advisory at moderate severity or above; unlike an
    unqualified audit, it does not turn known development/build-only findings
    into a runtime release gate. Also run `npm run audit:all` when triaging
    dependency changes and classify every reported development/build-chain

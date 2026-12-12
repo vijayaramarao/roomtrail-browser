@@ -7,7 +7,7 @@
   "scripts": {
     "start": "electron .",
     "check": "node --check src/main.js && node --check src/navigation.js && node --check src/downloads.js && node --check src/permissions.js && node --check src/page-metadata.js && node --check src/single-instance.js && node --check src/workspace-records.js && node --check src/workspace-identities.js && node --check src/workspace-partitions.js && node --check src/workspace-tabs.js && node --check src/preload.js && node --check src/renderer.js && node --check scripts/check-privacy.js && node --check scripts/prior-release-report.js && node --check scripts/windows-smoke.js && node --check scripts/windows-navigation-smoke.js && node --check scripts/windows-network-smoke.js && node --check scripts/windows-download-smoke.js && node --check scripts/real-site-report.js && node --check scripts/windows-real-site-report.js && node --test scripts/toolbar-csp.test.js scripts/real-site-report.test.js scripts/prior-release-report.test.js scripts/downloads.test.js scripts/permissions.test.js scripts/page-metadata.test.js scripts/single-instance.test.js scripts/workspace-records.test.js scripts/workspace-settings.test.js scripts/workspace-identities.test.js scripts/workspace-partitions.test.js scripts/workspace-tabs.test.js",
-    "audit:runtime": "npm audit --omit=dev --audit-level=moderate",
+    "audit:runtime": "node scripts/audit-dependencies.js",
     "audit:all": "npm audit --audit-level=moderate",
     "dist:win": "electron-builder --win nsis --publish never",
     "update:filters": "node scripts/update-filters.js",
