@@ -89,7 +89,11 @@ not assign a source revision or license solely on the basis of a DLL filename.
 CI downloads the evaluation artifact and checks its four public files against
 the checksums, commit and source manifest before reporting success. It also
 validates that the SBOM inside the sources ZIP exactly matches the non-development
-package-lock inventory and is itself covered by `SOURCE.txt`.
+package-lock inventory and is itself covered by `SOURCE.txt`. For a manual
+`workflow_dispatch` candidate only, a separate least-privilege job then uses
+GitHub's official build-provenance action to attest each verified artifact file.
+Pull-request jobs retain read-only `contents` and `actions` permissions and do
+not receive an OIDC token or permission to create attestations.
 
 ## Publishing a free testing prerelease
 
@@ -106,5 +110,10 @@ in SHA256SUMS.txt (PowerShell: Get-FileHash -Algorithm SHA256 <file>).
 Create a GitHub **prerelease** for that exact tag, use RELEASE-NOTES.md for
 the description, and attach all four files unchanged. Do not replace assets
 in-place: use another tag for another candidate. Check the versioned release
-URL and all assets in a signed-out browser. Until then direct testers to the
-public source ZIP in README, not an expiring Actions download.
+URL and all assets in a signed-out browser. Verify each downloaded file's
+GitHub provenance with `gh attestation verify <file> --repo
+vijayaramarao/roomtrail-browser`. The attestation binds file digests to the
+GitHub Actions workflow and repository; it is not Windows code signing, proof
+of human review, release authorization, or a guarantee that the file is safe.
+Until then direct testers to the public source ZIP in README, not an expiring
+Actions download.

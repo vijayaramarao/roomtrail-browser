@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   package:
+    outputs:
+      candidate-artifact-id: ${{ steps.upload.outputs.artifact-id }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -33,6 +35,8 @@ jobs:
         run: python scripts/verify-preview-dispatch.py
       - name: Check preview dispatch binding
         run: python scripts/verify-preview-dispatch.test.py
+      - name: Check provenance attestation policy
+        run: python scripts/workflow-attestation.test.py
       - name: Check runtime SBOM validation
         run: python scripts/runtime_sbom.test.py
       - name: Set up Node.js
@@ -81,3 +85,24 @@ jobs:
           python -m zipfile -e candidate.zip candidate
       - name: Verify downloaded checksums and source revision
         run: python scripts/verify-candidate.py candidate
+
+  attest-candidate:
+    if: github.event_name == 'workflow_dispatch'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download verified candidate
+        uses: actions/download-artifact@v7
+        with:
+          artifact-ids: ${{ needs.package.outputs.candidate-artifact-id }}
+          path: candidate
+          merge-multiple: true
+      - name: Attest verified candidate build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: candidate/*
