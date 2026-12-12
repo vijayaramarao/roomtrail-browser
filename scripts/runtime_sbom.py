@@ -9,15 +9,47 @@ from pathlib import Path
 VOLATILE_METADATA_FIELDS = {"timestamp"}
 
 
+def resolve_dependency(packages, location, name):
+    """Resolve one lockfile dependency using Node's nearest-node_modules rule."""
+    current = location
+    while current:
+        candidate = f"{current}/node_modules/{name}"
+        if candidate in packages:
+            return candidate
+        if "/node_modules/" not in current:
+            break
+        current = current.rpartition("/node_modules/")[0]
+    candidate = f"node_modules/{name}"
+    return candidate if candidate in packages else None
+
+
 def expected_runtime_packages(lock):
-    """Return the name/version pairs npm must report with development packages omitted."""
-    packages = set()
-    for location, package in lock["packages"].items():
-        if not location or package.get("dev"):
+    """Return the production closure rooted at the application's dependencies."""
+    records = lock["packages"]
+    root = records[""]
+    root_names = set(root.get("dependencies", {}))
+    root_names.update(root.get("optionalDependencies", {}))
+    pending = [("", name) for name in root_names]
+    locations = set()
+
+    while pending:
+        parent, name = pending.pop()
+        resolved = resolve_dependency(records, parent, name)
+        if not resolved or resolved in locations:
             continue
-        name = location.rsplit("node_modules/", 1)[-1]
-        packages.add((name, package["version"]))
-    return packages
+        locations.add(resolved)
+        package = records[resolved]
+        child_names = set(package.get("dependencies", {}))
+        child_names.update(package.get("optionalDependencies", {}))
+        for child_name in child_names:
+            child = resolve_dependency(records, resolved, child_name)
+            if child and child not in locations:
+                pending.append((resolved, child_name))
+
+    return {
+        (location.rsplit("node_modules/", 1)[-1], records[location]["version"])
+        for location in locations
+    }
 
 
 def component_packages(bom):

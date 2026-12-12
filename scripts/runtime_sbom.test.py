@@ -15,10 +15,19 @@ spec.loader.exec_module(runtime_sbom)
 
 LOCK = {
     "packages": {
-        "": {"name": "roomtrail-browser", "version": "0.1.0"},
-        "node_modules/runtime": {"version": "1.2.3"},
+        "": {
+            "name": "roomtrail-browser",
+            "version": "0.1.0",
+            "dependencies": {"runtime": "1.2.3"},
+            "optionalDependencies": {"@scope/runtime": "4.5.6"},
+        },
+        "node_modules/runtime": {
+            "version": "1.2.3",
+            "peerDependencies": {"unmarked-build-only": "10.0.0"},
+        },
         "node_modules/@scope/runtime": {"version": "4.5.6", "optional": True},
         "node_modules/build-only": {"version": "7.8.9", "dev": True},
+        "node_modules/unmarked-build-only": {"version": "10.0.0"},
     }
 }
 
@@ -43,6 +52,10 @@ def bom():
 class RuntimeSbomTests(unittest.TestCase):
     def test_accepts_exact_runtime_inventory(self):
         runtime_sbom.validate_bom(bom(), LOCK)
+        self.assertNotIn(
+            ("unmarked-build-only", "10.0.0"),
+            runtime_sbom.expected_runtime_packages(LOCK),
+        )
 
     def test_rejects_development_component(self):
         document = bom()
