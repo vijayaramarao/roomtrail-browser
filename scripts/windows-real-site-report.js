@@ -7,6 +7,7 @@ const path = require("node:path");
 const readline = require("node:readline/promises");
 const { spawn, execFileSync } = require("node:child_process");
 const { isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
+const { listenPublicNetworkProxy } = require("./public-network-proxy");
 
 function usage() {
   return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> [--load-only] <public-hostname> [public-hostname ...]";
@@ -122,6 +123,7 @@ let app;
 let cdp;
 let userDataDir;
 let rl;
+let publicNetworkProxy;
 (async () => {
   if (process.platform !== "win32") throw new Error("This manual workflow must run on Windows");
   const options = parseArgs(process.argv.slice(2));
@@ -129,7 +131,13 @@ let rl;
   if (fs.existsSync(options.output)) throw new Error("Output report already exists; choose a new file");
   userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-real-sites-"));
   const debugPort = await freePort();
-  app = spawn(options.appPath, [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`], { stdio: "ignore", windowsHide: false });
+  const appArgs = [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`];
+  if (options.loadOnly) {
+    publicNetworkProxy = await listenPublicNetworkProxy();
+    const proxyPort = publicNetworkProxy.address().port;
+    appArgs.push(`--proxy-server=http://127.0.0.1:${proxyPort}`, "--proxy-bypass-list=<-loopback>", "--disable-quic");
+  }
+  app = spawn(options.appPath, appArgs, { stdio: "ignore", windowsHide: false });
   app.on("error", () => {});
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
@@ -176,6 +184,7 @@ let rl;
 function cleanup() {
   rl?.close();
   cdp?.close();
+  publicNetworkProxy?.close();
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
   }
