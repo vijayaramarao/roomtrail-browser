@@ -17,6 +17,7 @@ test("real-site evidence is explicit manual dispatch only", () => {
 test("workflow tests one validated host with the packaged app", () => {
   assert.match(workflow, /release\/win-unpacked\/Roomtrail\.exe/);
   assert.match(workflow, /--load-only \$env:PUBLIC_HOSTNAME/);
+  assert.match(workflow, /windows-real-site-report\.js/);
   assert.doesNotMatch(workflow, /matrix:/);
   assert.match(workflow, /verify-preview-dispatch\.py/);
 });
@@ -27,4 +28,12 @@ test("workflow is read-only and publishes only short-lived sanitized Markdown", 
   assert.match(workflow, /path: evidence\/real-site-report\.md/);
   assert.match(workflow, /retention-days: 3/);
   assert.doesNotMatch(workflow, /screenshot|page[-_ ]content|browsing[-_ ]history/i);
+});
+
+test("load-only runner is covered by the public-destination proxy checks", () => {
+  const runner = fs.readFileSync(path.join(__dirname, "windows-real-site-report.js"), "utf8");
+  assert.match(runner, /if \(options\.loadOnly\)[\s\S]*listenPublicNetworkProxy\(\)/);
+  assert.match(runner, /--proxy-server=http:\/\/127\.0\.0\.1:/);
+  assert.match(runner, /--proxy-bypass-list=<-loopback>/);
+  assert.match(runner, /--disable-quic/);
 });
