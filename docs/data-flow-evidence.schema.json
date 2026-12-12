@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roomtrail.example/schemas/data-flow-evidence-v1.json",
+  "title": "Roomtrail manual Windows data-flow review evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "generatedAt", "windows", "build", "results", "sanitization"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "revision": { "type": "string", "pattern": "^[0-9a-fA-F]{40}$" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "windows": {
+      "type": "object", "additionalProperties": false,
+      "required": ["edition", "versionBuild", "architecture"],
+      "properties": {
+        "edition": { "enum": ["Windows 10", "Windows 11"] },
+        "versionBuild": { "type": "string", "pattern": "^[0-9]{2}H[12] build [0-9]{4,6}(\\.[0-9]{1,6})?$" },
+        "architecture": { "enum": ["x64", "arm64"] }
+      }
+    },
+    "build": {
+      "type": "object", "additionalProperties": false,
+      "required": ["appVersion", "packageForm", "source"],
+      "properties": {
+        "appVersion": { "type": "string", "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$" },
+        "packageForm": { "enum": ["installed-nsis", "unpacked"] },
+        "source": { "enum": ["local-build", "github-actions-artifact", "testing-prerelease"] }
+      }
+    },
+    "results": {
+      "type": "object", "additionalProperties": false,
+      "required": ["searchAndSiteRequests", "filteringAndExceptionScope", "workspacePersistenceAndRestoration", "clearingAndUninstallRetention", "downloads", "permissions", "diagnosticsAndCrashEvidence", "candidateAndUpdatePath", "thirdPartyServices"],
+      "properties": {
+        "searchAndSiteRequests": { "$ref": "#/$defs/outcome" },
+        "filteringAndExceptionScope": { "$ref": "#/$defs/outcome" },
+        "workspacePersistenceAndRestoration": { "$ref": "#/$defs/outcome" },
+        "clearingAndUninstallRetention": { "$ref": "#/$defs/outcome" },
+        "downloads": { "$ref": "#/$defs/outcome" },
+        "permissions": { "$ref": "#/$defs/outcome" },
+        "diagnosticsAndCrashEvidence": { "$ref": "#/$defs/outcome" },
+        "candidateAndUpdatePath": { "$ref": "#/$defs/outcome" },
+        "thirdPartyServices": { "$ref": "#/$defs/outcome" }
+      }
+    },
+    "sanitization": {
+      "type": "object", "additionalProperties": false,
+      "required": ["syntheticDataOnly", "prohibitedDataExcluded", "rawMaterialRetained"],
+      "properties": {
+        "syntheticDataOnly": { "const": true },
+        "prohibitedDataExcluded": { "const": true },
+        "rawMaterialRetained": { "const": false }
+      }
+    }
+  },
+  "$defs": {
+    "outcome": { "enum": ["pass", "fail", "blocker", "not-tested"] }
+  }
+}
