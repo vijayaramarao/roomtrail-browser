@@ -91,12 +91,22 @@ If one update spans both classes, apply both reviews.
    and the Windows smoke coverage. For build dependencies or Actions, review
    workflow permissions, executable steps, fetched tools, packaging output, and
    source/license evidence generation.
-4. Run `npm ci`, `npm run check`, and `npm run check:privacy`. Require the
-   **Windows build** workflow to pass for the exact candidate revision. Its
-   required evidence covers the unsigned package, privacy and local-fixture
-   app/crash-recovery smoke, install/synthetic-upgrade/uninstall and retained-profile behavior,
-   and the downloaded candidate's checksums, source revision, and source bundle.
-   The representative real-site check is not broad compatibility evidence.
+4. Run `npm ci`, `npm run check`, and `npm run check:privacy`. Require
+   `npm run audit:runtime` to pass. This compares npm's machine-readable full
+   and production-only reports, prints both classifications, and fails for a
+   production-closure advisory at moderate severity or above; unlike an
+   unqualified audit, it does not turn known development/build-only findings
+   into a runtime release gate. Also run `npm run audit:all` when triaging
+   dependency changes and classify every reported development/build-chain
+   finding under the rules above. A non-gating classification is not a claim
+   of zero risk: build-chain findings can still compromise a candidate and
+   must be reviewed.
+5. Require the **Windows build** workflow to pass for the exact candidate
+   revision. Its required evidence covers the unsigned package, privacy and
+   local-fixture app/crash-recovery smoke, install/synthetic-upgrade/uninstall
+   and retained-profile behavior, and the downloaded candidate's checksums,
+   source revision, and source bundle. The representative real-site check is
+   not broad compatibility evidence.
 
 ## 4. Evaluate a release candidate
 

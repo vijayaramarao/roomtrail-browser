@@ -40,6 +40,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Audit shipped runtime dependency closure
+        run: npm run audit:runtime
       - name: Check source syntax
         run: npm run check
       - name: Check privacy behavior
