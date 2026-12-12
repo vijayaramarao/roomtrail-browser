@@ -91,17 +91,22 @@ not assign a source revision or license solely on the basis of a DLL filename.
 CI downloads the evaluation artifact and checks its four public files against
 the checksums, commit and source manifest before reporting success. It also
 validates that the SBOM inside the sources ZIP exactly matches the non-development
-package-lock inventory and is itself covered by `SOURCE.txt`. For a manual
-`workflow_dispatch` candidate only, a separate least-privilege job then uses
-GitHub's official build-provenance action to attest each verified artifact file.
-Pull-request jobs retain read-only `contents` and `actions` permissions and do
-not receive an OIDC token or permission to create attestations.
+package-lock inventory and is itself covered by `SOURCE.txt`. The pull-request
+Windows workflow contains only applicable read-only package and
+test work. A separate manual-preview workflow repeats the exact-main binding,
+uses the same shared full package/test/candidate-verification action, uploads
+and downloads the candidate by exact artifact ID, and then runs a required
+least-privilege job using GitHub's official build-provenance action to attest
+each verified artifact file. A successful manual preview therefore has no
+skipped security steps. Pull-request jobs retain read-only `contents` and
+`actions` permissions and do not receive an OIDC token or permission to create
+attestations.
 
 ## Publishing a free testing prerelease
 
-Use a reviewed release commit on main, not a PR merge ref. Run Windows build
-via workflow_dispatch from `main`, entering that commit's full 40-character
-lowercase SHA in the required `reviewed_revision` field. The workflow fails
+Use a reviewed release commit on main, not a PR merge ref. Run **Windows testing
+preview** via `workflow_dispatch` from `main`, entering that commit's full
+40-character lowercase SHA in the required `reviewed_revision` field. The workflow fails
 before dependency installation unless the selected ref, event revision,
 operator-entered revision, and checkout agree. This prevents an accidental
 candidate build from another ref; it does not prove that human review occurred

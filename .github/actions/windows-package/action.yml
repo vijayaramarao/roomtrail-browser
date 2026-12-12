@@ -1,0 +1,86 @@
+name: Package and verify Windows candidate
+description: Shared read-only source pipeline for pull-request CI and manual previews
+
+inputs:
+  github-token:
+    description: Read-only token used only to download the uploaded candidate by artifact ID
+    required: true
+
+outputs:
+  candidate-artifact-id:
+    description: Exact uploaded candidate artifact ID
+    value: ${{ steps.upload.outputs.artifact-id }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check preview dispatch binding policy
+      shell: pwsh
+      run: python scripts/verify-preview-dispatch.test.py
+    - name: Check workflow and attestation policy
+      shell: pwsh
+      run: python scripts/workflow-attestation.test.py
+    - name: Check runtime SBOM validation
+      shell: pwsh
+      run: python scripts/runtime_sbom.test.py
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+    - name: Install dependencies
+      shell: pwsh
+      run: npm ci
+    - name: Audit shipped runtime dependency closure
+      shell: pwsh
+      run: npm run audit:runtime
+    - name: Check source syntax
+      shell: pwsh
+      run: npm run check
+    - name: Check privacy behavior
+      shell: pwsh
+      run: npm run check:privacy
+    - name: Build unsigned installer
+      shell: pwsh
+      env:
+        ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.builder-cache
+      run: npm run dist:win
+    - name: Check page-initiated navigation scheme policy
+      shell: pwsh
+      run: node scripts/windows-navigation-smoke.js release/win-unpacked/Roomtrail.exe
+    - name: Check packaged download cancellation, acceptance, and cleanup
+      shell: pwsh
+      run: node scripts/windows-download-smoke.js release/win-unpacked/Roomtrail.exe
+    - name: Check localhost navigation failure and recovery states
+      shell: pwsh
+      run: node scripts/windows-network-smoke.js release/win-unpacked/Roomtrail.exe
+    - name: Include corresponding source and license notices
+      shell: pwsh
+      env:
+        ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.builder-cache
+      run: python scripts/windows-source.py
+    - name: Install, upgrade, uninstall, and retain existing profile
+      shell: pwsh
+      run: ./scripts/windows-installer-smoke.ps1
+    - name: Smoke-test packaged browser on a local fixture
+      shell: pwsh
+      run: node scripts/windows-smoke.js release/win-unpacked/Roomtrail.exe
+    - name: Store installer for evaluation
+      id: upload
+      uses: actions/upload-artifact@v7
+      with:
+        name: Roomtrail-windows-x64-unsigned
+        path: release/public/*
+        if-no-files-found: error
+        retention-days: 14
+    - name: Download candidate and verify its public assets
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+      run: |
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > candidate.zip
+        python -m zipfile -e candidate.zip candidate
+    - name: Verify downloaded checksums and source revision
+      shell: pwsh
+      run: python scripts/verify-candidate.py candidate
