@@ -61,37 +61,52 @@ Roomtrail's `Ctrl+Plus`, `Ctrl+Minus`, and `Ctrl+0` change **page content zoom**
 3. Confirm text and control boundaries remain perceivable, visible focus is distinct, selected and error states do not rely on color alone, and Windows does not hide labels or controls. Record failures rather than claiming a contrast ratio unless it was separately measured with an identified standard tool.
 4. Turn the Contrast theme off and confirm Roomtrail remains operable.
 
-## Evidence template
+## Validated evidence format
 
-```text
-Roomtrail manual Windows accessibility report
-App commit (40 characters):
-Build type/source:
-Windows edition, version, build:
-Screen reader and version (NVDA or Narrator):
-Windows display scaling:
-Window size/state:
-Keyboard layout:
-Contrast theme tested:
-Date (UTC):
+After the human run, copy the following fixed-field JSON to a local temporary file and replace only the values. Use `pass`, `fail`, `blocker`, or `not-tested` for every result. Split keyboard operation from visible focus so a keyboard-functional control cannot hide a visual-focus failure. Do not infer or automate outcomes.
 
-1. Keyboard-only operation and visible focus — PASS / FAIL / BLOCKER
-Sanitized observation:
-2. Workspace/open-tab semantics and announcements — PASS / FAIL / BLOCKER
-Sanitized observation:
-3. Names, states, reading order, and address/navigation — PASS / FAIL / BLOCKER
-Sanitized observation:
-4. Zoom feedback and 200%/300% layout — PASS / FAIL / BLOCKER
-Sanitized observation:
-5. Error/crash live regions — PASS / FAIL / BLOCKER
-Sanitized observation:
-6. Windows Contrast theme — PASS / FAIL / BLOCKER
-Sanitized observation:
-
-Overall: PASS / FAIL / BLOCKER
-Blockers and skipped steps:
-Sanitization review completed: YES / NO
+```json
+{
+  "schemaVersion": 1,
+  "revision": "0000000000000000000000000000000000000000",
+  "generatedAt": "2026-12-12T07:00:00.000Z",
+  "windows": {
+    "edition": "Windows 11",
+    "versionBuild": "24H2 build 26100.7462",
+    "architecture": "x64",
+    "displayScalingPercent": 150,
+    "windowState": "restored",
+    "windowWidth": 1280,
+    "windowHeight": 720,
+    "keyboardLayout": "US",
+    "contrastTheme": "Dusk"
+  },
+  "assistiveTechnology": {
+    "name": "NVDA",
+    "version": "2026.1"
+  },
+  "results": {
+    "keyboardOperation": "not-tested",
+    "visibleFocus": "not-tested",
+    "workspaceTabSemantics": "not-tested",
+    "screenReaderNamesStatesOrder": "not-tested",
+    "zoomFeedbackLayout": "not-tested",
+    "errorAnnouncements": "not-tested",
+    "contrastTheme": "not-tested"
+  },
+  "sanitizationReviewCompleted": true
+}
 ```
+
+The allowed values and bounds are defined by [`accessibility-evidence.schema.json`](accessibility-evidence.schema.json). Generate a new Markdown report locally from the repository root:
+
+```powershell
+npm run report:accessibility -- .\accessibility-evidence.json .\accessibility-report.md
+```
+
+The command rejects unknown/missing fields, arbitrary outcomes, unbounded metadata, non-canonical timestamps, incomplete sanitization review, inputs over 64 KiB, and an existing output path. Review the generated Markdown before sharing it, then remove the temporary JSON. The report intentionally has no field for observations, screenshots, recordings, page content, URLs, browsing history, local/profile paths, workspace names, client data, or free-form notes. Discuss a failure or blocker separately only after applying the same privacy boundary.
+
+A generated `PASS` records one human-observed sample on the exact revision and configuration. The generator does not operate a screen reader, inspect the UI, fabricate outcomes, establish WCAG conformance, or complete the broad accessibility gate. Keep separate reports for NVDA and Narrator.
 
 ## Limits
 
