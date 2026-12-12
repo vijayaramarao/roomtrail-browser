@@ -1,0 +1,61 @@
+name: Windows real-site evidence
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_revision:
+        description: Full reviewed commit SHA selected on main
+        required: true
+        type: string
+      public_hostname:
+        description: One bare public hostname; no URL, path, query, credentials, port, or IP address
+        required: true
+        type: string
+      contact_public_site:
+        description: I intend to contact this public site once from a hosted Windows runner and will respect its terms and rate limits
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate explicit operator intent and public hostname
+        env:
+          CONTACT_PUBLIC_SITE: ${{ inputs.contact_public_site }}
+          PUBLIC_HOSTNAME: ${{ inputs.public_hostname }}
+        run: node scripts/validate-real-site-dispatch.js
+      - name: Bind observation to reviewed main revision
+        env:
+          REVIEWED_REVISION: ${{ inputs.reviewed_revision }}
+        run: python scripts/verify-preview-dispatch.py
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build packaged Windows app
+        run: npx electron-builder --win dir --x64 --publish never
+      - name: Observe one public hostname with filters on
+        env:
+          PUBLIC_HOSTNAME: ${{ inputs.public_hostname }}
+          REVIEWED_REVISION: ${{ inputs.reviewed_revision }}
+        run: node scripts/windows-real-site-report.js release/win-unpacked/Roomtrail.exe --revision $env:REVIEWED_REVISION --output evidence/real-site-report.md --load-only $env:PUBLIC_HOSTNAME
+      - name: Publish sanitized evidence only
+        uses: actions/upload-artifact@v7
+        with:
+          name: roomtrail-real-site-evidence
+          path: evidence/real-site-report.md
+          if-no-files-found: error
+          retention-days: 3

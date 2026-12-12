@@ -8,7 +8,7 @@ This optional maintainer/tester workflow checks a few public sites in a packaged
 - Test only public homepages with dummy data. Do not sign in, submit forms, open account/private pages, or paste a URL.
 - Supply bare hostnames only. The runner rejects schemes, credentials, ports, paths, query strings, fragments, IP addresses, common local/reserved names, and names that resolve to non-public IP ranges immediately before navigation.
 - The runner creates a fresh temporary profile and tries to delete it on normal exit, Ctrl+C, or termination. If deletion fails it prints a generic warning without exposing the local path; remove the Roomtrail real-site test profile from the system temp directory before sharing the machine.
-- The generated report contains only the commit, Windows release/architecture, UTC run time, public hostname, allowlisted Chromium load error, and constrained manual outcomes. It excludes full URLs, page titles/content, request destinations, free-form notes, and browsing history.
+- The generated report contains only the commit, Windows release/architecture, UTC run time, observation mode, public hostname, allowlisted Chromium load error, and constrained outcomes. It excludes full URLs, page titles/content, request destinations, free-form notes, and browsing history.
 - Running the check still contacts each selected site and its dependencies directly. It also opens a loopback-only, unauthenticated Chromium debugging endpoint for the duration of the run; other local processes could inspect it. Close unrelated untrusted local programs first. This is not anonymity protection, a tracker census, or proof that every feature works.
 
 ## Run
@@ -22,6 +22,12 @@ npm run report:real-sites -- release\win-unpacked\Roomtrail.exe --revision <40-c
 Up to 10 public hostnames may be listed. For each one, inspect the visible public homepage and choose `works`, `breaks`, or `unclear` for one representative key action. If it breaks, the runner temporarily pauses filtering, reloads, asks whether that fixed the breakage, and restores filtering before continuing.
 
 Review the Markdown file before attaching or pasting it into issue #2. Add explanatory context separately only if it contains no private URLs, credentials, query strings, page content, browsing history, or sensitive client information. Report security vulnerabilities through GitHub private vulnerability reporting instead.
+
+## Hosted one-host load evidence
+
+A maintainer may manually dispatch the **Windows real-site evidence** workflow from `main` for one reviewed commit and one bare public hostname. The required confirmation records explicit intent to contact that site and to respect its terms and rate limits. The workflow rejects another branch, a mismatched or abbreviated commit, URLs and IP literals, local/reserved names, and hostnames that resolve to private or reserved addresses. It builds and runs the packaged app with a fresh temporary profile, performs one filters-on homepage load, and does not pause filters or submit forms.
+
+The hosted runner has no human observer, so its report always records `unclear` and `not-tested`; it is load/failure-state evidence, not a compatibility pass. The only uploaded artifact is the sanitized Markdown report above, retained for three days with read-only workflow permissions. No screenshot, page content, full URL, query, credentials, dependency request hosts, browsing history, or temporary profile is uploaded. Review the artifact before sharing it in issue #2. Do not dispatch repeatedly to probe a site, bypass site controls, or exceed its terms or rate limits. This workflow never runs for a pull request, push, or schedule.
 
 ## Limits
 

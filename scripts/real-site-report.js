@@ -56,7 +56,8 @@ function matchingPublicHostname(requested, observed) {
   }
 }
 
-function renderReport({ revision, windowsVersion, generatedAt, results }) {
+function renderReport({ revision, windowsVersion, generatedAt, results, observation = "manual" }) {
+  if (!new Set(["manual", "load-only"]).has(observation)) throw new Error("invalid observation mode");
   const rows = results.map(result => {
     if (!OUTCOMES.has(result.outcome) || !PAUSE_RESULTS.has(result.pauseFixed)) throw new Error("invalid report result");
     return `| ${normalizePublicHostname(result.hostname)} | ${safeErrorCode(result.errorCode)} | ${result.outcome} | ${result.pauseFixed} |`;
@@ -67,12 +68,13 @@ function renderReport({ revision, windowsVersion, generatedAt, results }) {
 - Windows version: \`${String(windowsVersion).replace(/[^0-9A-Za-z._ -]/g, "") || "not-recorded"}\`
 - Run time (UTC): \`${new Date(generatedAt).toISOString()}\`
 - Profile: fresh temporary Roomtrail profile, removed after the run on a best-effort basis
+- Observation: ${observation === "manual" ? "manual filters-on compatibility check" : "automated filters-on load only; visual compatibility was not assessed"}
 
 | Public hostname | Load error | Filters-on result | Pausing filters fixed breakage |
 | --- | --- | --- | --- |
 ${rows}
 
-Results are manual observations of the selected public homepages. \`works\` means the tester's chosen key content or action worked; it is not a comprehensive compatibility or privacy result. Counts of blocked requests are intentionally not reported because a request count alone does not identify trackers or explain site breakage.
+${observation === "manual" ? "Results are manual observations of the selected public homepages. `works` means the tester's chosen key content or action worked; it is not a comprehensive compatibility or privacy result." : "The hosted runner confirmed only that the packaged app settled on the selected public hostname (or its validated www variant) with filters on. The `unclear` result is deliberate: no person assessed page content or behavior, and pausing filters was not attempted."} Counts of blocked requests are intentionally not reported because a request count alone does not identify trackers or explain site breakage.
 
 This report contains no full URLs, query strings, credentials, page titles/content, request hosts, free-form notes, or browsing history. Website requests still went directly to each site and its dependencies during the test.
 `;

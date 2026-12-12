@@ -9,7 +9,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const { isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
 
 function usage() {
-  return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> <public-hostname> [public-hostname ...]";
+  return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> [--load-only] <public-hostname> [public-hostname ...]";
 }
 
 function parseArgs(argv) {
@@ -17,18 +17,21 @@ function parseArgs(argv) {
   const appPath = args.shift();
   let revision;
   let output;
+  let loadOnly = false;
   const sites = [];
   while (args.length) {
     const arg = args.shift();
     if (arg === "--revision" && args.length) revision = args.shift();
     else if (arg === "--output" && args.length) output = args.shift();
+    else if (arg === "--load-only") loadOnly = true;
     else if (arg.startsWith("--")) throw new Error("unknown option");
     else sites.push(normalizePublicHostname(arg));
   }
   if (!appPath || !revision || !output || !sites.length) throw new Error(usage());
   normalizeRevision(revision);
+  if (loadOnly && sites.length !== 1) throw new Error("load-only mode requires exactly one public hostname");
   if (sites.length > 10) throw new Error("at most 10 sites may be tested in one run");
-  return { appPath: path.resolve(appPath), output: path.resolve(output), revision, sites: [...new Set(sites)] };
+  return { appPath: path.resolve(appPath), loadOnly, output: path.resolve(output), revision, sites: [...new Set(sites)] };
 }
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -135,8 +138,10 @@ let rl;
   }, "Roomtrail", app);
   cdp = await connect(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "Roomtrail controls", app);
-  rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  process.stdout.write("Use only public sites and dummy data. Do not sign in, submit forms, or visit private/account pages.\n");
+  if (!options.loadOnly) {
+    rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    process.stdout.write("Use only public sites and dummy data. Do not sign in, submit forms, or visit private/account pages.\n");
+  }
   const results = [];
   for (const hostname of options.sites) {
     const allowedHostnames = await allowedHostnamesFor(hostname);
@@ -145,7 +150,7 @@ let rl;
     const state = await waitForSettledSite(cdp, app, allowedHostnames, "the selected public hostname or its validated www redirect to settle");
     if (!state.protectionEnabled || state.siteFilteringPaused) throw new Error("filtering is not confirmed on for the selected site");
     const errorCode = safeErrorCode(state.activeError);
-    const outcome = await choose(rl, "Did your chosen key content/action work with filters on?", ["works", "breaks", "unclear"]);
+    const outcome = options.loadOnly ? "unclear" : await choose(rl, "Did your chosen key content/action work with filters on?", ["works", "breaks", "unclear"]);
     let pauseFixed = "not-tested";
     if (outcome === "breaks") {
       process.stdout.write("Pausing filtering for this hostname and reloading. This allows its third-party requests.\n");
@@ -159,7 +164,7 @@ let rl;
     }
     results.push({ hostname: state.activeHostname, errorCode, outcome, pauseFixed });
   }
-  const report = renderReport({ revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results });
+  const report = renderReport({ revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results, observation: options.loadOnly ? "load-only" : "manual" });
   fs.mkdirSync(path.dirname(options.output), { recursive: true });
   fs.writeFileSync(options.output, report, { encoding: "utf8", flag: "wx" });
   process.stdout.write("Sanitized compatibility report written. Review it before sharing.\n");
