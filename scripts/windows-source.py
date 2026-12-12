@@ -13,9 +13,13 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from runtime_sbom import generate as generate_runtime_sbom
+
 out = Path("release/source")
 out.mkdir(parents=True, exist_ok=True)
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+sbom = out / "runtime-dependencies.cdx.json"
+generate_runtime_sbom(sbom)
 subprocess.run(["git", "archive", "--prefix=Roomtrail/", "-o",
                 str(out / f"Roomtrail-{revision}.zip"), revision], check=True)
 sources = {}
@@ -105,7 +109,7 @@ for collector in ("codec-evidence.py", "windows-codec-probe.py", "nsis-evidence.
     subprocess.run([sys.executable, str(Path(__file__).with_name(collector))], check=True)
 
 installer, = Path("release").glob("Roomtrail-*-Setup.exe")
-for path in [installer, *sorted(out.glob("*.zip"))]:
+for path in [installer, sbom, *sorted(out.glob("*.zip"))]:
     manifest.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
 (out / "SOURCE.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
 
@@ -126,7 +130,7 @@ notes.write_text(
     f"Source revision: `{revision}`. This is not a public beta or stable release and is not suitable for sensitive use. "
     "Unsigned experimental installer; use a disposable test environment and dummy data. "
     "There is no account, payment, automatic update path, supported release line, compatibility guarantee, security-update SLA, or independent security audit. "
-    "The sources ZIP contains the app, notices, build inputs and component archives. "
+    "The sources ZIP contains the app, notices, build inputs, runtime CycloneDX SBOM and component archives. "
     "See docs/WINDOWS-TESTING-PREVIEW.md in the app source for verification and the five-minute workspace test. "
     "Use Discord for informal discussion, GitHub Issues for durable feedback, and private vulnerability reporting for security concerns.\n",
     encoding="utf-8")

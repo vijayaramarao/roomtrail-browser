@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
+from runtime_sbom import validate_bom
+
 root = Path(sys.argv[1])
 version = json.loads(Path("package.json").read_text())["version"]
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -33,6 +35,7 @@ required_notes = {
     "Discord",
     "GitHub Issues",
     "private vulnerability reporting",
+    "runtime CycloneDX SBOM",
 }
 missing_notes = sorted(phrase for phrase in required_notes if phrase not in release_notes)
 if missing_notes:
@@ -42,9 +45,16 @@ with ZipFile(root / bundle) as archive:
     if archive.testzip() is not None:
         raise ValueError("Damaged source bundle")
     required = {f"Roomtrail-{revision}.zip", "codec-evidence.json", "codec-runtime.json",
-                "nsis-evidence.zip", "windows-build-inputs.zip", "SOURCE.txt"}
+                "nsis-evidence.zip", "runtime-dependencies.cdx.json",
+                "windows-build-inputs.zip", "SOURCE.txt"}
     if not required.issubset(archive.namelist()):
         raise ValueError("Missing source or component evidence")
+    sbom_bytes = archive.read("runtime-dependencies.cdx.json")
+    validate_bom(json.loads(sbom_bytes),
+                 json.loads(Path("package-lock.json").read_text(encoding="utf-8")))
+    sbom_hash = hashlib.sha256(sbom_bytes).hexdigest()
+    if f"{sbom_hash}  runtime-dependencies.cdx.json" not in archive.read("SOURCE.txt").decode().splitlines():
+        raise ValueError("Runtime dependency inventory is absent from source manifest")
     installer_hash = next(line for line in lines if line.endswith("  " + installer))
     if installer_hash not in archive.read("SOURCE.txt").decode().splitlines():
         raise ValueError("Installer not paired with this source bundle")
