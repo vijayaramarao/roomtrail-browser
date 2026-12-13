@@ -6,6 +6,8 @@ boundaries and link here instead of copying full protocols.
 ## Project status and contributor guidance
 
 - [README](../README.md): status, source setup, product summary, and entry points.
+- [Project charter](../PROJECT-CHARTER.md): canonical mission, product scope,
+  non-goals, fixed boundaries, decision process, and contributor coordination.
 - [Contributing](../CONTRIBUTING.md): prerequisites, checks, pull-request rules,
   evidence boundaries, and reporting paths.
 - [Release checklist](../RELEASE-CHECKLIST.md): canonical prepared/open gate

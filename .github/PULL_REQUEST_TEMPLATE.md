@@ -2,6 +2,21 @@
 
 <!-- Explain the user problem and the smallest solution. -->
 
+Related issue: <!-- Required: Fixes/Refs #... -->
+
+## Charter and scope
+
+- [ ] This change aligns with [PROJECT-CHARTER.md](../PROJECT-CHARTER.md); explain
+      the in-scope capability or fixed boundary below.
+- [ ] The issue has one owner, one focused objective, acceptance criteria, and a
+      definition of done.
+- [ ] Scope and explicit non-goals are listed below; expansion has maintainer
+      agreement in the linked issue.
+- [ ] Charter, issue-scope, or acceptance-criteria deviations are listed below,
+      or there are none.
+
+<!-- Alignment; in scope; non-goals; approved deviations. -->
+
 ## Privacy and security
 
 - [ ] I used only synthetic data and included no credentials, browsing history,

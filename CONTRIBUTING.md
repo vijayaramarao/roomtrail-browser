@@ -3,6 +3,10 @@
 Roomtrail welcomes focused bug fixes, documentation improvements, usability
 feedback, accessibility work, compatibility reports, and review.
 
+Read the [project charter](PROJECT-CHARTER.md) before choosing work. It is the
+canonical source for product scope, non-goals, fixed safety/privacy boundaries,
+decision authority, and acceptable contributions.
+
 <!-- readiness-status:start -->
 > [!WARNING]
 > **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
@@ -16,13 +20,17 @@ issue, pull request, test fixture, log, screenshot, or evidence report.
 ## 1. Choose a contribution
 
 1. Check [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues)
-   and [release readiness](RELEASE-CHECKLIST.md).
+   and [release readiness](RELEASE-CHECKLIST.md). Comment to claim one focused
+   objective before substantial work; wait for maintainer agreement on acceptance
+   criteria, definition of done, and any scope expansion.
 2. For a bug, describe the user problem, Windows version, exact revision, steps,
    expected result, and actual result using dummy data.
 3. For a security vulnerability, stop and follow [SECURITY.md](SECURITY.md).
    Do not open a public issue or pull request containing vulnerability details.
 4. For protocol-based testing, find the canonical procedure in the
    [documentation index](docs/README.md). Do not invent or broaden evidence fields.
+5. Use one issue owner and one focused objective. If you pause or hand work over,
+   use the charter's short status/handoff format in the issue.
 
 Use [Discord](https://discord.gg/VBMCheh7n) for informal questions. Keep durable
 bugs, proposals, decisions, and sanitized evidence in GitHub.
@@ -101,6 +109,7 @@ skipped job. A green check applies only to that exact head commit.
 
 Use the pull request template and:
 
+- reference the claimed issue and identify any maintainer-agreed scope change;
 - explain the user problem and the smallest solution;
 - list privacy, security, network, data-retention, and release-gate effects;
 - list exact commands run and their results;

@@ -13,12 +13,24 @@ assignees: ""
 
 ## Proposed outcome
 
+## Charter alignment
+
+<!-- Which PROJECT-CHARTER.md capability or boundary supports this? -->
+
 ## Privacy, security, and network effects
 
 <!-- Include new requests, stored data, permissions, diagnostics, or third parties. -->
 
-## Scope and alternatives
+## Scope, non-goals, and alternatives
 
-## Evidence or testing needed
+<!-- One focused objective. Scope expansion requires maintainer agreement here. -->
 
-<!-- Link the canonical protocol from docs/README.md when applicable. -->
+## Acceptance criteria and definition of done
+
+## Tests, evidence, and deviations
+
+<!-- Link docs/README.md protocols when applicable; state any charter deviation. -->
+
+## Owner and status
+
+<!-- Ask to claim before substantial work. For handoff: Status; Revision; Done; Next; Risks. -->
