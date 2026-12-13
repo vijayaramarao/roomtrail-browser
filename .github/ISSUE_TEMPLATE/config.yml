@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new
+    about: Do not put vulnerability details or sensitive data in a public issue.
+  - name: Roomtrail community discussion
+    url: https://discord.gg/VBMCheh7n
+    about: Informal questions only; keep durable bug reports and decisions in GitHub.

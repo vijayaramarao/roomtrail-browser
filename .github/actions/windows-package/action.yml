@@ -14,6 +14,9 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Check contributor documentation policy
+      shell: pwsh
+      run: python scripts/docs-policy.test.py
     - name: Check preview dispatch binding policy
       shell: pwsh
       run: python scripts/verify-preview-dispatch.test.py

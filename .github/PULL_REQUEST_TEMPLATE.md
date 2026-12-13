@@ -1,0 +1,34 @@
+## Summary
+
+<!-- Explain the user problem and the smallest solution. -->
+
+## Privacy and security
+
+- [ ] I used only synthetic data and included no credentials, browsing history,
+      personal/client data, private vulnerability details, or raw browsing artifacts.
+- [ ] I documented any change to network requests, permissions, stored data,
+      deletion/retention, diagnostics, dependencies, or workflow permissions.
+- [ ] This change does not claim or mark a human/external gate complete without
+      its required review and exact evidence.
+
+## Verification
+
+<!-- List exact commands and results. Link only sanitized evidence. -->
+
+- [ ] `npm run check`
+- [ ] `npm run check:privacy`
+- [ ] `npm run audit:runtime`
+- [ ] Focused tests:
+- [ ] Exact-head **Windows build / package** CI passes with no intentional skip.
+
+## Documentation and evidence
+
+- [ ] Contributor/user guidance is updated or not affected.
+- [ ] Detailed evidence follows the canonical protocol in
+      [docs/README.md](../docs/README.md); large protocol text is not duplicated here.
+- [ ] Remaining risks and untested paths are listed below.
+
+## Remaining risks
+
+<!-- A passing focused check is not broad compatibility, accessibility, privacy,
+security, or release approval. -->

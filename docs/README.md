@@ -1,0 +1,40 @@
+# Roomtrail documentation
+
+Use this page to find the canonical procedure. Entry-point documents summarize
+boundaries and link here instead of copying full protocols.
+
+## Project status and contributor guidance
+
+- [README](../README.md): status, source setup, product summary, and entry points.
+- [Contributing](../CONTRIBUTING.md): prerequisites, checks, pull-request rules,
+  evidence boundaries, and reporting paths.
+- [Release checklist](../RELEASE-CHECKLIST.md): prepared work and open human or
+  external release gates.
+- [Security policy](../SECURITY.md): private vulnerability reporting, current
+  support posture, and security boundaries.
+- [Privacy notice](../PRIVACY.md): local data, retention, diagnostics, filtering,
+  and network requests.
+- [Legal review](../LEGAL_REVIEW.md): project-name and distribution limitations.
+
+## Maintainer procedures
+
+- [Windows testing preview](WINDOWS-TESTING-PREVIEW.md): verify and evaluate an
+  unsigned prerelease; includes the exact-main manual workflow boundary.
+- [Security update triage](SECURITY-UPDATE-RUNBOOK.md): assess dependency,
+  Electron/Chromium, and build-chain updates without creating a support SLA.
+- [Prior-release migration](WINDOWS-PRIOR-RELEASE-MIGRATION.md): bounded manual
+  migration evidence using a real official prior release.
+
+## Manual testing and evidence protocols
+
+Use synthetic data in disposable environments. A protocol or generated report
+records only its bounded sample; it does not complete a broad release gate.
+
+- [Real-site compatibility](WINDOWS-REAL-SITE-TESTING.md)
+- [Accessibility](WINDOWS-ACCESSIBILITY-TESTING.md)
+- [Crash and log privacy](WINDOWS-CRASH-LOG-PRIVACY-REVIEW.md)
+- [Data flow](WINDOWS-DATA-FLOW-REVIEW.md)
+- [Independent security review](INDEPENDENT-SECURITY-REVIEW.md)
+
+Keep private vulnerabilities and actionable security-review findings out of
+public issues and evidence reports. Follow [SECURITY.md](../SECURITY.md).
