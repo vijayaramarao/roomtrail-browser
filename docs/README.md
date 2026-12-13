@@ -22,8 +22,9 @@ boundaries and link here instead of copying full protocols.
   unsigned prerelease; includes the exact-main manual workflow boundary.
 - [Security update triage](SECURITY-UPDATE-RUNBOOK.md): assess dependency,
   Electron/Chromium, and build-chain updates without creating a support SLA.
-- [Prior-release migration](WINDOWS-PRIOR-RELEASE-MIGRATION.md): bounded manual
-  migration evidence using a real official prior release.
+- [Prior-release migration](WINDOWS-PRIOR-RELEASE-MIGRATION.md): closed-schema,
+  bounded manual migration and snapshot-rollback evidence using a genuine published
+  prior release and exact reviewed newer candidate.
 
 ## Manual testing and evidence protocols
 

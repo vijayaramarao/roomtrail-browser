@@ -13,6 +13,7 @@
     "update:filters": "node scripts/update-filters.js",
     "check:privacy": "node scripts/check-privacy.js",
     "report:real-sites": "node scripts/windows-real-site-report.js",
+    "report:migration": "node scripts/prior-release-report.js",
     "report:accessibility": "node scripts/accessibility-report.js",
     "report:crash-log": "node scripts/crash-log-report.js",
     "report:data-flow": "node scripts/data-flow-report.js",

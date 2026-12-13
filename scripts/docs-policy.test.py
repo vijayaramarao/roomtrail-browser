@@ -60,6 +60,16 @@ class DocumentationPolicyTest(unittest.TestCase):
         self.assertNotIn("if: false", workflow)
         self.assertIn("pull_request:", workflow)
 
+    def test_prior_release_gate_stays_open_and_routes_to_closed_evidence(self):
+        checklist = text("RELEASE-CHECKLIST.md")
+        migration = next(line for line in checklist.splitlines() if "Verify migration from an actual prior release" in line)
+        self.assertTrue(migration.startswith("- [ ]"))
+        self.assertIn("eleven fixed", migration)
+        protocol = text("docs/WINDOWS-PRIOR-RELEASE-MIGRATION.md")
+        self.assertIn("prior-release-evidence.schema.json", protocol)
+        self.assertIn("npm run report:migration", protocol)
+        self.assertIn("genuine published", protocol)
+
 
 if __name__ == "__main__":
     unittest.main()

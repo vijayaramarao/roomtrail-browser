@@ -1,55 +1,104 @@
-# Manual Windows actual prior-release migration protocol
+# Manual Windows genuine prior-release migration evidence
 
-This protocol prepares the public-beta migration gate for execution once Roomtrail has an official prior release. It does **not** turn the existing CI-synthesized same-source version bump into prior-release evidence, and publishing this protocol does not complete the gate.
+This protocol prepares one privacy-bounded migration and rollback sample from a
+genuine published Roomtrail release to an exact reviewed candidate. It does not
+run the migration, prove that a human ran it, or close the public-beta migration
+gate. The existing CI-synthesized same-source version bump does not qualify.
 
-## Required inputs
+## Safety and evidence boundary
 
-- An official, unchanged prior Roomtrail installer from GitHub Releases.
-- Its published checksum, release tag, and exact 40-character source revision.
-- A reviewed candidate installer with its checksum and exact newer source revision.
-- A disposable Windows machine or VM with no existing Roomtrail installation/profile.
-- Dummy data only. Do not copy or test a real user profile.
+- Use a disposable Windows VM with no existing Roomtrail installation or profile.
+- Use only an unchanged prior installer published on Roomtrail's GitHub Releases
+  page. Independently verify its published SHA-256 checksum, release version/tag,
+  and exact 40-character source revision. A locally rebuilt or edited old package,
+  copied profile, same-source version bump, or unidentifiable artifact is invalid.
+- Use an exact reviewed newer candidate. Independently verify its checksum, version,
+  exact source revision, and approved source before installation.
+- Use only synthetic workspace names, localhost fixture state, and random synthetic
+  markers. Never use or copy an existing user profile.
+- Keep installer URLs, release tags, checksums, artifact identifiers, local paths,
+  and synthetic marker values in the private release-control record, not this
+  evidence object or report.
+- Do not retain or transcribe profiles, file paths, URLs or hostnames, page content,
+  browsing history, cookies or storage values, credentials, screenshots or
+  recordings, logs or dumps, client data, synthetic marker values, or free-form
+  notes. Record only the schema's fixed fields.
 
-Both versions must be stable three-part numeric versions, and the candidate must be newer. Keep release URLs, checksums, and reviewer identity in the private/release-control record; the bounded public report intentionally omits them.
+## Outcome meanings
 
-## Procedure
+Each of the eleven scenarios has one outcome: `pass`, `fail`, `blocker`, or
+`not-tested`. `pass` means the bounded expectation below held for this sample.
+`fail` means it was contradicted. `blocker` means the safe procedure could not
+continue. `not-tested` means no compliant observation was made. Any outcome other
+than eleven passes leaves the report non-passing.
 
-1. Verify both installers against their published SHA-256 checksums and confirm each release/tag maps to the recorded source revision.
-2. Create a sibling AppData boundary sentinel outside Roomtrail's profile using a random dummy token.
-3. Install and launch the official prior release normally.
-4. In the prior release, create two dummy workspaces, select the second, enable restoration in one, add a localhost-only filter exception, and visit a localhost fixture that writes a cookie, local storage, IndexedDB, Cache Storage, a service worker, and an OPFS marker. Record only that each category was seeded; do not record values or paths.
-5. Exit Roomtrail cleanly. Keep the prior release profile in place.
-6. Install the candidate over the prior release using the normal installer UI and launch it.
-7. Verify the two workspaces, active selection, restoration setting, saved query-free tab state, and localhost filter exception remain correct.
-8. Revisit the same localhost fixture and verify the cookie, local storage, IndexedDB, Cache Storage, service worker, and OPFS marker remain available in the same workspace and remain absent from the other workspace.
-9. Exit and relaunch the candidate. Repeat the configuration and partition checks.
-10. Uninstall the candidate normally. Verify Roomtrail application files are removed, the migrated profile is retained under the documented default policy, and the sibling boundary sentinel is unchanged.
-11. Remove the disposable VM or test profile after evidence review.
+## Human-run procedure
 
-A failure or ambiguity is not a pass. Stop and record `fail` for a reproducible mismatch, or `blocker` when the step cannot be completed safely.
+1. Create the disposable VM and a sibling AppData boundary sentinel containing a
+   random synthetic marker. Record neither its path nor value.
+2. Verify the genuine prior release and reviewed candidate provenance described
+   above. Record `priorReleaseProvenance` and `candidateProvenance`; stop if either
+   cannot pass.
+3. Install and launch the genuine prior release normally (`priorInstallAndLaunch`).
+4. Create two synthetic workspaces, select the second, enable restoration in one,
+   add a localhost-only filter exception, and open a query-free localhost fixture.
+   Seed a cookie, local storage, IndexedDB, Cache Storage, service worker, and OPFS
+   marker in one workspace while confirming absence in the other. Record only
+   `syntheticStateSeed`, never values or names.
+5. Exit cleanly and take a VM snapshot. This snapshot is the only supported rollback
+   mechanism in this protocol; do not attempt an in-place downgrade over migrated
+   data.
+6. Install the candidate over the prior release with the normal installer UI
+   (`candidateUpgrade`) and launch it.
+7. Check that both workspaces, active selection, restoration setting, query-free
+   saved tab, and localhost filter exception remain correct
+   (`configurationMigration`).
+8. Check that all six seeded storage categories remain available only in the
+   original workspace (`partitionMigration`). Do not record their values.
+9. Exit and relaunch the candidate, then repeat the configuration and partition
+   checks (`candidateRelaunch`).
+10. Uninstall the candidate normally. Check that application files are removed,
+    the migrated profile is retained under the documented default policy
+    (`uninstallRetention`), and the sibling sentinel is unchanged
+    (`boundaryPreservation`). Record no paths or inventory.
+11. Restore the pre-upgrade VM snapshot and confirm the genuine prior release still
+    launches with the bounded synthetic configuration and partition state
+    (`snapshotRollback`). Destroy the VM after local review.
 
-## Bounded report
+If installation or migration fails, do not improvise a repair or downgrade. Record
+`fail` for a reproducible contradiction or `blocker` when safe continuation is not
+possible, mark unobserved later scenarios `not-tested`, restore the snapshot, and
+record the bounded rollback outcome. Handle necessary details separately under the
+same privacy boundary; they do not belong in this report.
 
-Create an evidence object containing only:
+## Validated report
 
-- `priorReleaseVersion`, `priorReleaseRevision`
-- `candidateVersion`, `candidateRevision`
-- `windowsVersion`, `generatedAt`
-- `results` with exactly the eight identifiers exported by `scripts/prior-release-report.js`
+Create a local JSON file matching
+[`prior-release-evidence.schema.json`](prior-release-evidence.schema.json). The
+closed schema and validator require exact versions/revisions, canonical UTC time,
+bounded Windows and package metadata, exactly eleven scenarios, fixed outcomes,
+and completed sanitization assertions.
 
-Render it with:
-
-```js
-const fs = require("node:fs");
-const { renderReport } = require("./scripts/prior-release-report");
-const evidence = JSON.parse(fs.readFileSync("migration-evidence.json", "utf8"));
-fs.writeFileSync("prior-release-migration-report.md", renderReport(evidence), { flag: "wx" });
+```powershell
+npm run report:migration -- .\prior-release-evidence.json .\prior-release-report.md
 ```
 
-Review the generated report before sharing it. It cannot contain free-form notes or supported extra fields, but the input and surrounding shell history still require normal privacy review.
+The command rejects unknown or missing fields, arbitrary text or outcomes,
+noncanonical timestamps, inputs over 64 KiB, and an existing output path. Review
+the generated Markdown locally, delete the temporary JSON, and retain or share
+only the sanitized report if separately approved. The generator does not inspect
+Roomtrail, Windows, releases, installers, profiles, or checksums and cannot prove
+that any step occurred.
 
-## Pass rule and limits
+## Gate rule and limits
 
-The gate may be marked complete only when all eight checks pass using an unchanged official prior release and reviewed candidate on a disposable Windows system, with installer/source/checksum identity independently confirmed. A synthetic rebuild, edited prior package, copied fixture-only profile, or same-source version bump does not qualify.
+The migration gate remains open until all eleven scenarios pass with an unchanged
+genuine published prior release and exact reviewed newer candidate on a disposable
+VM, with provenance independently confirmed. Publishing this protocol, generating
+a report, or passing focused tests does not change that gate.
 
-One passing migration does not establish compatibility with every future version, damaged profile, interrupted install, operating-system version, downgrade, rollback, or unsupported manual profile edit. Keep migration checks in each later release process.
+One passing sample does not establish compatibility with every release, Windows
+version, damaged profile, interrupted install, unsupported manual edit, in-place
+downgrade, or future migration. Snapshot restoration is environment rollback, not
+an application rollback feature. Keep migration checks in every later release
+process.

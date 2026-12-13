@@ -1,88 +1,128 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-const STEPS = Object.freeze([
-  ["priorInstall", "Official prior release installs and launches"],
-  ["profileSeed", "Dummy workspace, settings, and localhost site data created in the prior release"],
-  ["candidateUpgrade", "Candidate installs over the prior release"],
-  ["configurationRetained", "Workspace configuration and active selection retained"],
-  ["partitionRetained", "Existing Chromium partition data retained"],
-  ["candidateRelaunch", "Candidate relaunches with the migrated profile"],
-  ["uninstallRetention", "Uninstall retains the migrated profile by default"],
-  ["boundaryPreserved", "Sibling AppData boundary sentinel remains unchanged"]
-]);
-const OUTCOMES = new Set(["pass", "fail", "blocker"]);
+const fs = require("node:fs");
 
-function normalizeRevision(value) {
-  if (!/^[0-9a-f]{40}$/i.test(value || "")) throw new Error("revision must be a full 40-character Git commit hash");
-  return value.toLowerCase();
+const SCENARIOS = Object.freeze([
+  ["priorReleaseProvenance", "Genuine published prior release provenance verified"],
+  ["candidateProvenance", "Exact reviewed candidate provenance verified"],
+  ["priorInstallAndLaunch", "Prior release installs and launches"],
+  ["syntheticStateSeed", "Synthetic configuration and partition state seeded"],
+  ["candidateUpgrade", "Candidate installs over the prior release"],
+  ["configurationMigration", "Workspace configuration migrates correctly"],
+  ["partitionMigration", "Partition data migrates with workspace isolation"],
+  ["candidateRelaunch", "Candidate relaunch preserves migrated state"],
+  ["uninstallRetention", "Candidate uninstall retains the migrated profile by default"],
+  ["boundaryPreservation", "Sibling AppData boundary sentinel remains unchanged"],
+  ["snapshotRollback", "Pre-upgrade VM snapshot restores the prior release state"]
+]);
+const OUTCOMES = new Set(["pass", "fail", "blocker", "not-tested"]);
+const TOP_FIELDS = ["schemaVersion", "generatedAt", "windows", "priorRelease", "candidate", "results", "sanitization"];
+const WINDOWS_FIELDS = ["edition", "versionBuild", "architecture"];
+const BUILD_FIELDS = ["appVersion", "revision", "packageForm", "source"];
+const SANITIZATION_FIELDS = ["syntheticDataOnly", "prohibitedDataExcluded", "rawMaterialRetained"];
+
+function exactFields(value, fields, label) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  const keys = Object.keys(value);
+  if (keys.length !== fields.length || keys.some(key => !fields.includes(key))) throw new Error(`${label} must contain exactly the documented fields`);
 }
 
 function parseVersion(value, label) {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(value || "");
-  if (!match) throw new Error(`${label} must be a stable three-part numeric version`);
+  const match = /^(\d{1,5})\.(\d{1,5})\.(\d{1,5})$/.exec(value || "");
+  if (!match) throw new Error(`${label} must be a bounded three-part numeric version`);
   return { text: value, parts: match.slice(1).map(Number) };
 }
 
 function compareVersions(left, right) {
-  for (let i = 0; i < 3; i += 1) {
-    if (left.parts[i] !== right.parts[i]) return left.parts[i] - right.parts[i];
+  for (let index = 0; index < 3; index += 1) {
+    if (left.parts[index] !== right.parts[index]) return left.parts[index] - right.parts[index];
   }
   return 0;
 }
 
-function cleanWindowsVersion(value) {
-  return String(value || "").replace(/[^0-9A-Za-z._ -]/g, "").slice(0, 80) || "not-recorded";
+function validateBuild(value, label, sources) {
+  exactFields(value, BUILD_FIELDS, label);
+  const version = parseVersion(value.appVersion, `${label} appVersion`);
+  if (!/^[0-9a-f]{40}$/i.test(value.revision || "")) throw new Error(`${label} revision must be a full 40-character Git commit hash`);
+  if (value.packageForm !== "installed-nsis") throw new Error(`${label} packageForm must be installed-nsis`);
+  if (!sources.includes(value.source)) throw new Error(`${label} source is unsupported`);
+  return { ...value, appVersion: version.text, revision: value.revision.toLowerCase(), version };
 }
 
 function validateEvidence(evidence) {
-  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) throw new Error("evidence must be an object");
-  const allowed = new Set(["priorReleaseVersion", "priorReleaseRevision", "candidateVersion", "candidateRevision", "windowsVersion", "generatedAt", "results"]);
-  if (Object.keys(evidence).some(key => !allowed.has(key))) throw new Error("evidence contains an unsupported field");
-  const prior = parseVersion(evidence.priorReleaseVersion, "prior release version");
-  const candidate = parseVersion(evidence.candidateVersion, "candidate version");
-  if (compareVersions(candidate, prior) <= 0) throw new Error("candidate version must be newer than the prior release");
-  const priorRevision = normalizeRevision(evidence.priorReleaseRevision);
-  const candidateRevision = normalizeRevision(evidence.candidateRevision);
-  if (priorRevision === candidateRevision) throw new Error("prior and candidate revisions must differ");
-  if (!evidence.results || typeof evidence.results !== "object" || Array.isArray(evidence.results)) throw new Error("results must be an object");
-  const stepIds = new Set(STEPS.map(([id]) => id));
-  if (Object.keys(evidence.results).some(key => !stepIds.has(key)) || Object.keys(evidence.results).length !== STEPS.length) {
-    throw new Error("results must contain exactly the documented migration steps");
-  }
-  for (const [id] of STEPS) {
-    if (!OUTCOMES.has(evidence.results[id])) throw new Error(`invalid outcome for ${id}`);
-  }
+  exactFields(evidence, TOP_FIELDS, "evidence");
+  if (evidence.schemaVersion !== 1) throw new Error("schemaVersion must be 1");
   const generatedAt = new Date(evidence.generatedAt);
-  if (Number.isNaN(generatedAt.valueOf())) throw new Error("generatedAt must be a valid date");
+  if (Number.isNaN(generatedAt.valueOf()) || generatedAt.toISOString() !== evidence.generatedAt) throw new Error("generatedAt must be a canonical UTC ISO timestamp");
+
+  exactFields(evidence.windows, WINDOWS_FIELDS, "windows");
+  if (!["Windows 10", "Windows 11"].includes(evidence.windows.edition)) throw new Error("unsupported Windows edition");
+  if (!/^[0-9]{2}H[12] build [0-9]{4,6}(\.[0-9]{1,6})?$/.test(evidence.windows.versionBuild || "")) throw new Error("versionBuild must use the documented bounded form");
+  if (!["x64", "arm64"].includes(evidence.windows.architecture)) throw new Error("unsupported Windows architecture");
+
+  const priorRelease = validateBuild(evidence.priorRelease, "priorRelease", ["official-github-release"]);
+  const candidate = validateBuild(evidence.candidate, "candidate", ["testing-prerelease", "official-github-release"]);
+  if (compareVersions(candidate.version, priorRelease.version) <= 0) throw new Error("candidate version must be newer than the prior release");
+  if (candidate.revision === priorRelease.revision) throw new Error("prior and candidate revisions must differ");
+
+  exactFields(evidence.results, SCENARIOS.map(([id]) => id), "results");
+  for (const [id] of SCENARIOS) if (!OUTCOMES.has(evidence.results[id])) throw new Error(`invalid outcome for ${id}`);
+
+  exactFields(evidence.sanitization, SANITIZATION_FIELDS, "sanitization");
+  if (evidence.sanitization.syntheticDataOnly !== true) throw new Error("syntheticDataOnly must be true");
+  if (evidence.sanitization.prohibitedDataExcluded !== true) throw new Error("prohibitedDataExcluded must be true");
+  if (evidence.sanitization.rawMaterialRetained !== false) throw new Error("rawMaterialRetained must be false");
+
   return {
-    priorVersion: prior.text,
-    priorRevision,
-    candidateVersion: candidate.text,
-    candidateRevision,
-    windowsVersion: cleanWindowsVersion(evidence.windowsVersion),
-    generatedAt: generatedAt.toISOString(),
-    results: evidence.results
+    generatedAt: evidence.generatedAt,
+    windows: { ...evidence.windows },
+    priorRelease,
+    candidate,
+    results: { ...evidence.results }
   };
+}
+
+function overallOutcome(results) {
+  const outcomes = SCENARIOS.map(([id]) => results[id]);
+  if (outcomes.includes("fail")) return "FAIL";
+  if (outcomes.includes("blocker")) return "BLOCKER";
+  if (outcomes.includes("not-tested")) return "INCOMPLETE";
+  return "PASS";
 }
 
 function renderReport(evidence) {
   const value = validateEvidence(evidence);
-  const rows = STEPS.map(([id, label]) => `| ${label} | ${value.results[id].toUpperCase()} |`).join("\n");
-  const overall = STEPS.every(([id]) => value.results[id] === "pass") ? "PASS"
-    : STEPS.some(([id]) => value.results[id] === "fail") ? "FAIL" : "BLOCKER";
-  return `# Roomtrail actual prior-release migration report
+  const rows = SCENARIOS.map(([id, label]) => `| ${label} | ${value.results[id].toUpperCase()} |`).join("\n");
+  return `# Roomtrail genuine prior-release migration evidence
 
-- Prior release: \`${value.priorVersion}\` at \`${value.priorRevision}\`
-- Candidate: \`${value.candidateVersion}\` at \`${value.candidateRevision}\`
-- Windows version: \`${value.windowsVersion}\`
+- Prior release: \`${value.priorRelease.appVersion}, ${value.priorRelease.revision}, ${value.priorRelease.packageForm}, ${value.priorRelease.source}\`
+- Candidate: \`${value.candidate.appVersion}, ${value.candidate.revision}, ${value.candidate.packageForm}, ${value.candidate.source}\`
+- Windows: \`${value.windows.edition}, ${value.windows.versionBuild}, ${value.windows.architecture}\`
 - Run time (UTC): \`${value.generatedAt}\`
-- Overall: **${overall}**
+- Overall: **${overallOutcome(value.results)}**
 
-| Check | Result |
+| Scenario | Outcome |
 | --- | --- |
 ${rows}
 
-This report records a disposable-machine migration from an official prior Roomtrail release, not the CI-synthesized same-source version bump. It intentionally contains no local paths, profile contents, URLs, workspace names, free-form notes, screenshots, or personal data. Preserve installer checksums and release links separately in the release review record.
+These are human-entered outcomes from one bounded disposable-VM sample. The generator does not inspect or verify releases, installers, checksums, Roomtrail, Windows, profiles, migration, uninstall, or rollback. A passing report does not by itself close the public-beta migration gate.
+
+Privacy boundary: synthetic data only was used, prohibited data was excluded, and no raw material was retained with this report. It contains no profiles, file paths, URLs or hostnames, page content, browsing history, cookies or storage values, credentials, screenshots or recordings, logs or dumps, client data, synthetic marker values, or free-form notes.
 `;
 }
 
-module.exports = { STEPS, normalizeRevision, renderReport, validateEvidence };
+function run(argv) {
+  if (argv.length !== 2) throw new Error("Usage: node scripts/prior-release-report.js <evidence.json> <report.md>");
+  const [input, output] = argv;
+  if (fs.existsSync(output)) throw new Error("output report already exists; choose a new file");
+  const stat = fs.statSync(input);
+  if (stat.size > 65536) throw new Error("evidence input exceeds 64 KiB");
+  const evidence = JSON.parse(fs.readFileSync(input, "utf8"));
+  fs.writeFileSync(output, renderReport(evidence), { encoding: "utf8", flag: "wx" });
+}
+
+if (require.main === module) {
+  try { run(process.argv.slice(2)); }
+  catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 1; }
+}
+
+module.exports = { SCENARIOS, overallOutcome, renderReport, validateEvidence };
