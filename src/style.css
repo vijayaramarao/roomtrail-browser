@@ -10,3 +10,6 @@
 .restore-control{display:flex;align-items:center;gap:4px;color:#aeb4a6;font-size:9px;white-space:nowrap}.restore-control input{accent-color:#d5fb70}
 
 button:focus-visible,input:focus-visible{outline:2px solid var(--lime);outline-offset:1px}
+
+.tab-loading-indicator{width:9px;height:9px;flex:none;border:1.5px solid #59624c;border-top-color:var(--lime);border-radius:50%;animation:tab-loading-spin .8s linear infinite}.tab.loading .tab-title{font-style:italic}@keyframes tab-loading-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.tab-loading-indicator{animation:none;border-color:var(--lime);border-right-color:#59624c;border-bottom-color:#59624c}}

@@ -74,15 +74,24 @@ function render(state) {
 
   tabList.replaceChildren();
   for (const tab of state.tabs) {
-    const button = makeButton("tab" + (tab.active ? " active" : ""), "");
+    const loading = Boolean(tab.loading);
+    const button = makeButton("tab" + (tab.active ? " active" : "") + (loading ? " loading" : ""), "");
     button.dataset.tabId = tab.id;
     button.tabIndex = tab.active ? 0 : -1;
     button.setAttribute("role", "tab");
     button.setAttribute("aria-selected", String(tab.active));
     button.title = tab.url || tab.title;
+    if (loading) {
+      button.setAttribute("aria-label", `Loading: ${tab.title}`);
+      button.setAttribute("aria-busy", "true");
+      const indicator = document.createElement("span");
+      indicator.className = "tab-loading-indicator";
+      indicator.setAttribute("aria-hidden", "true");
+      button.append(indicator);
+    }
     const title = document.createElement("span");
     title.className = "tab-title";
-    title.textContent = (tab.loading ? "◌ " : "") + tab.title;
+    title.textContent = tab.title;
     button.append(title);
     button.addEventListener("click", () => window.browserAPI.activateTab(tab.id));
     tabList.append(button);
