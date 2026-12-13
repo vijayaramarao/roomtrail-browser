@@ -21,6 +21,7 @@ Project maintainer: VijayaRamarao BANDLA.
 
 - **Evaluate on Windows:** [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md)
 - **Build or contribute:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Understand project scope and decisions:** [PROJECT-CHARTER.md](PROJECT-CHARTER.md)
 - **Report a vulnerability privately:** [SECURITY.md](SECURITY.md)
 - **Understand local data and network requests:** [PRIVACY.md](PRIVACY.md)
 - **Review release maturity:** [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)

@@ -19,6 +19,57 @@ def section(body, heading, next_heading=None):
 
 
 class DocumentationPolicyTest(unittest.TestCase):
+    def test_project_charter_is_canonical_and_linked_from_entry_points(self):
+        charter = text("PROJECT-CHARTER.md")
+        for heading in (
+            "## Mission and user problem",
+            "## Product principles",
+            "## Current platform and maturity",
+            "## In scope",
+            "## Non-goals",
+            "## Fixed boundaries and changeable choices",
+            "## Decisions and scope changes",
+            "## Contributor coordination",
+        ):
+            self.assertIn(heading, charter)
+        self.assertIn("An acceptable contribution", charter)
+        self.assertIn("final decision authority", charter)
+        self.assertIn("PROJECT-CHARTER.md", text("README.md"))
+        self.assertIn("PROJECT-CHARTER.md", text("CONTRIBUTING.md"))
+        self.assertIn("../PROJECT-CHARTER.md", text("docs/README.md"))
+
+    def test_contributor_templates_require_charter_scope_and_safe_coordination(self):
+        private_url = "https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new"
+        issue_templates = (
+            ".github/ISSUE_TEMPLATE/bug_report.md",
+            ".github/ISSUE_TEMPLATE/focused_improvement.md",
+        )
+        for path in issue_templates:
+            body = text(path)
+            for requirement in (
+                "Charter alignment",
+                "non-goals",
+                "Privacy, security, and network",
+                "test",
+                "deviation",
+                "Owner and status",
+            ):
+                self.assertIn(requirement.lower(), body.lower(), (path, requirement))
+            self.assertIn(private_url, body, path)
+
+        pull_request = text(".github/PULL_REQUEST_TEMPLATE.md")
+        for requirement in (
+            "Related issue:",
+            "PROJECT-CHARTER.md",
+            "one owner",
+            "one focused objective",
+            "non-goals",
+            "Privacy and security",
+            "Verification",
+            "deviations",
+        ):
+            self.assertIn(requirement, pull_request, requirement)
+
     def test_release_checklist_declares_canonical_machine_checked_state(self):
         checklist = text("RELEASE-CHECKLIST.md")
         self.assertIn("This checklist is the canonical readiness source.", checklist)
