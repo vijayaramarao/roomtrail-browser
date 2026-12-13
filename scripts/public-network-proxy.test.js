@@ -6,7 +6,7 @@ const { destinationHost, parseAuthority, resolvePublicEndpoint } = require("./pu
 test("accepts only public destination host forms", () => {
   assert.equal(destinationHost("WWW.Example.COM"), "www.example.com");
   assert.equal(destinationHost("93.184.216.34"), "93.184.216.34");
-  for (const value of ["localhost", "127.0.0.1", "[::1]", "service.internal", "https://example.com/"]) {
+  for (const value of ["localhost", "127.0.0.1", "192.0.2.1", "192.88.99.1", "[::1]", "[64:ff9b::7f00:1]", "[2002:7f00:1::]", "service.internal", "https://example.com/"]) {
     assert.throws(() => destinationHost(value));
   }
 });
@@ -20,6 +20,15 @@ test("pins a DNS name only when every answer is public", async () => {
   await assert.rejects(resolvePublicEndpoint("rebinding.example.com", async () => [
     { address: "93.184.216.34", family: 4 },
     { address: "127.0.0.1", family: 4 }
+  ]), /public addresses/);
+  await assert.rejects(resolvePublicEndpoint("documentation.example.com", async () => [
+    { address: "192.0.2.1", family: 4 }
+  ]), /public addresses/);
+  await assert.rejects(resolvePublicEndpoint("transition.example.com", async () => [
+    { address: "64:ff9b::7f00:1", family: 6 }
+  ]), /public addresses/);
+  await assert.rejects(resolvePublicEndpoint("scoped.example.com", async () => [
+    { address: "fe80::1%lo0", family: 6 }
   ]), /public addresses/);
 });
 
