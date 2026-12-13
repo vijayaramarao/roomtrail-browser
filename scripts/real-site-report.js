@@ -5,6 +5,29 @@ const { domainToASCII } = require("node:url");
 const OUTCOMES = new Set(["works", "breaks", "unclear"]);
 const PAUSE_RESULTS = new Set(["yes", "no", "unclear", "not-tested"]);
 
+// Keep local/special-purpose ranges and IPv4-embedding transition prefixes away
+// from the hosted evidence proxy, including compressed IPv6 spellings.
+const NON_PUBLIC_ADDRESSES = new net.BlockList();
+for (const [address, prefix, type] of [
+  ["0.0.0.0", 8, "ipv4"], ["10.0.0.0", 8, "ipv4"],
+  ["100.64.0.0", 10, "ipv4"], ["127.0.0.0", 8, "ipv4"],
+  ["169.254.0.0", 16, "ipv4"], ["172.16.0.0", 12, "ipv4"],
+  ["192.0.0.0", 24, "ipv4"], ["192.0.2.0", 24, "ipv4"],
+  ["192.88.99.0", 24, "ipv4"],
+  ["192.168.0.0", 16, "ipv4"], ["198.18.0.0", 15, "ipv4"],
+  ["198.51.100.0", 24, "ipv4"], ["203.0.113.0", 24, "ipv4"],
+  ["224.0.0.0", 3, "ipv4"],
+  ["::", 128, "ipv6"], ["::1", 128, "ipv6"],
+  ["::ffff:0:0", 96, "ipv6"], ["64:ff9b::", 96, "ipv6"],
+  ["64:ff9b:1::", 48, "ipv6"], ["100::", 64, "ipv6"],
+  ["2001::", 32, "ipv6"], ["2001:2::", 48, "ipv6"],
+  ["2001:10::", 28, "ipv6"],
+  ["2001:db8::", 32, "ipv6"], ["2002::", 16, "ipv6"],
+  ["3fff::", 20, "ipv6"], ["5f00::", 16, "ipv6"],
+  ["fc00::", 7, "ipv6"], ["fe80::", 10, "ipv6"],
+  ["ff00::", 8, "ipv6"]
+]) NON_PUBLIC_ADDRESSES.addSubnet(address, prefix, type);
+
 function normalizePublicHostname(value) {
   if (typeof value !== "string" || !value || value !== value.trim()) throw new Error("site must be a bare public hostname");
   if (/[\s/@:?#\\]/.test(value) || net.isIP(value)) throw new Error("site must be a bare public hostname without a URL, port, path, query, credentials, or fragment");
@@ -26,23 +49,10 @@ function safeErrorCode(value) {
 }
 
 function isPublicAddress(address) {
-  const kind = net.isIP(address);
-  if (kind === 4) {
-    const [a, b, c] = address.split(".").map(Number);
-    return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-      (a === 192 && b === 0) || (a === 192 && b === 0 && c === 2) ||
-      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-      (a === 203 && b === 0 && c === 113));
-  }
-  if (kind === 6) {
-    const normalized = address.toLowerCase().split("%")[0];
-    if (normalized.startsWith("::ffff:")) return isPublicAddress(normalized.slice(7));
-    return !(normalized === "::" || normalized === "::1" || normalized.startsWith("fc") || normalized.startsWith("fd") ||
-      /^fe[89ab]/.test(normalized) || normalized.startsWith("ff") || normalized.startsWith("2001:db8:"));
-  }
-  return false;
+  const normalized = typeof address === "string" ? address.split("%", 1)[0] : "";
+  const kind = net.isIP(normalized);
+  if (!kind) return false;
+  return !NON_PUBLIC_ADDRESSES.check(normalized, kind === 4 ? "ipv4" : "ipv6");
 }
 
 function matchingPublicHostname(requested, observed) {
