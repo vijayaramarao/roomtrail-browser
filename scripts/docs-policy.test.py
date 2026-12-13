@@ -19,15 +19,14 @@ def section(body, heading, next_heading=None):
 
 
 class DocumentationPolicyTest(unittest.TestCase):
-    def test_release_gate_counts_match_status(self):
+    def test_release_checklist_declares_canonical_machine_checked_state(self):
         checklist = text("RELEASE-CHECKLIST.md")
-        beta = section(checklist, "## Before a public beta", "## Before broad release")
-        broad = section(checklist, "## Before broad release", "GPL licensing")
-        self.assertEqual(beta.count("- [ ]"), 6)
-        self.assertEqual(broad.count("- [ ]"), 3)
-        statement = "6 public-beta gates and 3 broad-release gates remain open"
-        self.assertIn(statement, checklist)
-        self.assertIn(statement, text("README.md"))
+        self.assertIn("This checklist is the canonical readiness source.", checklist)
+        self.assertIn("python scripts/readiness_status.py", checklist)
+        for path in ("RELEASE-CHECKLIST.md", "README.md", "CONTRIBUTING.md", "SECURITY.md"):
+            body = text(path)
+            self.assertEqual(body.count("<!-- readiness-status:start -->"), 1, path)
+            self.assertEqual(body.count("<!-- readiness-status:end -->"), 1, path)
 
     def test_entry_points_state_preview_boundary(self):
         for path in ("README.md", "CONTRIBUTING.md", "SECURITY.md"):

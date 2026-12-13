@@ -3,12 +3,15 @@
 Roomtrail welcomes focused bug fixes, documentation improvements, usability
 feedback, accessibility work, compatibility reports, and review.
 
-> [!IMPORTANT]
-> Roomtrail is an unsigned testing preview, not a public beta or stable release,
-> and is not suitable for sensitive use. Use synthetic data only. Never put
-> credentials, browsing history, personal or
-> client information, private URLs, page contents, profiles, or crash dumps in
-> an issue, pull request, test fixture, log, screenshot, or evidence report.
+<!-- readiness-status:start -->
+> [!WARNING]
+> **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
+> **Open gates: 6 public-beta; 3 broad-release.**
+<!-- readiness-status:end -->
+
+Use synthetic data only. Never put credentials, browsing history, personal or
+client information, private URLs, page contents, profiles, or crash dumps in an
+issue, pull request, test fixture, log, screenshot, or evidence report.
 
 ## 1. Choose a contribution
 
@@ -46,6 +49,11 @@ npm start
 - Preserve permission denial, navigation containment, data-clearing, diagnostic
   redaction, workflow least privilege, and exact-revision evidence boundaries.
 - Do not weaken or bypass a check to make a change pass.
+- Treat [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) as the canonical readiness
+  source. Keep each gate's hidden category/ID marker intact, update its checkbox
+  only with the required exact evidence, then run `python scripts/readiness_status.py`
+  and its focused test. The validator derives open counts and rejects stale marked
+  status blocks in the checklist or README.
 - Do not mark a human/external release gate complete without the required review
   and exact evidence. A protocol, generator, or passing focused test is not proof
   that a broad review occurred.
@@ -73,6 +81,8 @@ Also run focused tests for changed scripts or workflows. Useful repository-level
 policy checks include:
 
 ```sh
+python scripts/readiness_status.py
+python scripts/readiness_status.test.py
 python scripts/docs-policy.test.py
 python scripts/runtime_sbom.test.py
 python scripts/verify-preview-dispatch.test.py

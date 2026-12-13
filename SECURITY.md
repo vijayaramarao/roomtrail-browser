@@ -1,10 +1,13 @@
 # Security policy
 
+<!-- readiness-status:start -->
 > [!WARNING]
-> Roomtrail is an unsigned testing preview, not a public beta or stable release.
-> It has not received a broad independent security review and is not suitable for
-> sensitive browsing or data. No supported release line or guaranteed response
-> window exists yet.
+> **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
+> **Open gates: 6 public-beta; 3 broad-release.**
+<!-- readiness-status:end -->
+
+Roomtrail has not received a broad independent security review. No supported
+release line or guaranteed response window exists yet.
 
 ## Report a vulnerability privately
 
