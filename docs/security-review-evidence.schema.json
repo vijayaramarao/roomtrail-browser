@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roomtrail.example/schemas/security-review-evidence-v1.json",
+  "title": "Roomtrail independent security review evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "generatedAt", "reviewScope", "results", "findingCounts", "handling"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "revision": { "type": "string", "pattern": "^[0-9a-fA-F]{40}$" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "reviewScope": {
+      "type": "object", "additionalProperties": false,
+      "required": ["reviewerRelationship", "reviewMode", "target", "appVersion"],
+      "properties": {
+        "reviewerRelationship": { "enum": ["external-independent", "internal-independent"] },
+        "reviewMode": { "enum": ["source-and-packaged-app", "source-only", "packaged-app-only"] },
+        "target": { "const": "windows-x64" },
+        "appVersion": { "type": "string", "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$" }
+      }
+    },
+    "results": {
+      "type": "object", "additionalProperties": false,
+      "required": ["architectureAndTrustBoundaries", "navigationAndSchemeContainment", "rendererPreloadAndIpc", "workspaceStorageAndDeletion", "permissionsDownloadsAndFiles", "networkFilteringAndThirdParties", "dependenciesBuildAndRelease", "failureDiagnosticsAndAbuse", "remediationVerification"],
+      "properties": {
+        "architectureAndTrustBoundaries": { "$ref": "#/$defs/outcome" },
+        "navigationAndSchemeContainment": { "$ref": "#/$defs/outcome" },
+        "rendererPreloadAndIpc": { "$ref": "#/$defs/outcome" },
+        "workspaceStorageAndDeletion": { "$ref": "#/$defs/outcome" },
+        "permissionsDownloadsAndFiles": { "$ref": "#/$defs/outcome" },
+        "networkFilteringAndThirdParties": { "$ref": "#/$defs/outcome" },
+        "dependenciesBuildAndRelease": { "$ref": "#/$defs/outcome" },
+        "failureDiagnosticsAndAbuse": { "$ref": "#/$defs/outcome" },
+        "remediationVerification": { "$ref": "#/$defs/outcome" }
+      }
+    },
+    "findingCounts": {
+      "type": "object", "additionalProperties": false,
+      "required": ["critical", "high", "moderate", "low", "informational", "open", "pendingVerification", "remediated"],
+      "properties": {
+        "critical": { "$ref": "#/$defs/count" },
+        "high": { "$ref": "#/$defs/count" },
+        "moderate": { "$ref": "#/$defs/count" },
+        "low": { "$ref": "#/$defs/count" },
+        "informational": { "$ref": "#/$defs/count" },
+        "open": { "$ref": "#/$defs/count" },
+        "pendingVerification": { "$ref": "#/$defs/count" },
+        "remediated": { "$ref": "#/$defs/count" }
+      }
+    },
+    "handling": {
+      "type": "object", "additionalProperties": false,
+      "required": ["publicEvidenceSanitized", "vulnerabilityDetailsExcluded", "credentialsAndPersonalDataExcluded", "privateReportingRequiredForFindings"],
+      "properties": {
+        "publicEvidenceSanitized": { "const": true },
+        "vulnerabilityDetailsExcluded": { "const": true },
+        "credentialsAndPersonalDataExcluded": { "const": true },
+        "privateReportingRequiredForFindings": { "const": true }
+      }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 1000 },
+    "outcome": { "enum": ["no-actionable-finding", "finding-open", "remediation-pending-verification", "remediation-verified", "blocker", "not-reviewed"] }
+  }
+}
