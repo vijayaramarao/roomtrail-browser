@@ -24,6 +24,8 @@
 ## Documentation and evidence
 
 - [ ] Contributor/user guidance is updated or not affected.
+- [ ] Readiness checklist/status changes preserve gate markers and pass
+      `python scripts/readiness_status.py` plus its focused test, or are not affected.
 - [ ] Detailed evidence follows the canonical protocol in
       [docs/README.md](../docs/README.md); large protocol text is not duplicated here.
 - [ ] Remaining risks and untested paths are listed below.

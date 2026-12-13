@@ -8,8 +8,9 @@ boundaries and link here instead of copying full protocols.
 - [README](../README.md): status, source setup, product summary, and entry points.
 - [Contributing](../CONTRIBUTING.md): prerequisites, checks, pull-request rules,
   evidence boundaries, and reporting paths.
-- [Release checklist](../RELEASE-CHECKLIST.md): prepared work and open human or
-  external release gates.
+- [Release checklist](../RELEASE-CHECKLIST.md): canonical prepared/open gate
+  state and stable machine-checked gate identifiers. Run
+  `python scripts/readiness_status.py` after checklist changes.
 - [Security policy](../SECURITY.md): private vulnerability reporting, current
   support posture, and security boundaries.
 - [Privacy notice](../PRIVACY.md): local data, retention, diagnostics, filtering,

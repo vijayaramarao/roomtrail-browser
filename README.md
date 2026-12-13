@@ -3,15 +3,17 @@
 Roomtrail is an open-source experiment toward a simpler, privacy-first desktop
 browser, with workspaces as a possible differentiator.
 
+<!-- readiness-status:start -->
 > [!WARNING]
-> **Current status: unsigned Windows testing preview.** Roomtrail is early,
-> experimental software—not a public beta, stable release, or independently
-> security-reviewed browser. Use only a disposable test environment and dummy
-> data. It is not suitable for sensitive browsing or data.
+> **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
+> **Open gates: 6 public-beta; 3 broad-release.**
+<!-- readiness-status:end -->
+> Roomtrail is early, experimental software and has not received a broad
+> independent security review. Use only a disposable test environment and dummy data.
 
-Release maturity is tracked in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md):
-**6 public-beta gates and 3 broad-release gates remain open**. A testing preview
-does not close any of them.
+Release maturity and the canonical gate state are tracked in
+[RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md). A testing preview does not close
+any gate.
 
 Project maintainer: VijayaRamarao BANDLA.
 

@@ -14,6 +14,12 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Validate canonical release readiness status
+      shell: pwsh
+      run: python scripts/readiness_status.py
+    - name: Test release readiness validation
+      shell: pwsh
+      run: python scripts/readiness_status.test.py
     - name: Check contributor documentation policy
       shell: pwsh
       run: python scripts/docs-policy.test.py
