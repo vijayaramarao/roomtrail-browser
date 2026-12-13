@@ -1,65 +1,131 @@
 # Roomtrail
 
-Roomtrail is an open-source experiment toward a simpler, privacy-first desktop browser, with workspaces as a possible differentiator. It is early software, not a finished or security-reviewed browser. Limited unsigned testing previews may be offered for evaluation; they are not public beta or stable releases and are not suitable for sensitive use.
+Roomtrail is an open-source experiment toward a simpler, privacy-first desktop
+browser, with workspaces as a possible differentiator.
 
-Licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party credit details are in [COPYRIGHT.md](COPYRIGHT.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [DEPENDENCY_ATTRIBUTIONS.md](DEPENDENCY_ATTRIBUTIONS.md). The app includes a **Legal** control that packaged Windows CI verifies displays the GPL text and notices offline.
+> [!WARNING]
+> **Current status: unsigned Windows testing preview.** Roomtrail is early,
+> experimental software—not a public beta, stable release, or independently
+> security-reviewed browser. Use only a disposable test environment and dummy
+> data. It is not suitable for sensitive browsing or data.
+
+Release maturity is tracked in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md):
+**6 public-beta gates and 3 broad-release gates remain open**. A testing preview
+does not close any of them.
 
 Project maintainer: VijayaRamarao BANDLA.
 
-## Test Roomtrail on Windows
+## Start here
 
-Official binary prereleases belong on the free [Releases page](https://github.com/vijayaramarao/roomtrail-browser/releases).
-If no prerelease lists a Windows installer, use the source path below. No payment or
-GitHub login is needed for public release assets or the [main source ZIP](https://github.com/vijayaramarao/roomtrail-browser/archive/refs/heads/main.zip).
-CI artifacts are temporary development builds, not official downloads.
+- **Evaluate on Windows:** [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md)
+- **Build or contribute:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Report a vulnerability privately:** [SECURITY.md](SECURITY.md)
+- **Understand local data and network requests:** [PRIVACY.md](PRIVACY.md)
+- **Review release maturity:** [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)
+- **Find test and evidence protocols:** [Documentation index](docs/README.md)
 
-Before using an installer, read the [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md), verify it against the release's `SHA256SUMS.txt`, expect an unsigned-installer warning, and use only a disposable test environment with dummy data.
+## Run from source
 
-Extract the source ZIP, open PowerShell in the folder containing `package.json`,
-and use Node.js 22 with npm:
+### Prerequisites
+
+- Windows is the supported evaluation and packaging target.
+- Node.js 22 and npm.
+- A disposable profile or test account containing no personal or client data.
+
+### Setup
 
 ```sh
 npm ci
 npm start
 ```
 
-**Five-minute test:** Create two workspaces. Open example.com in each, pause
-filtering in just one, then switch back and check the other still shows filtering
-enabled. Report the build revision, Windows version, expected and actual result
-in [feedback](https://github.com/vijayaramarao/roomtrail-browser/issues), without personal URLs.
+New tabs open locally. Address-bar searches go directly to DuckDuckGo. Roomtrail
+has no app analytics, telemetry, account, or sync service in the current build.
+It does not provide anonymity, a hardened workspace security boundary, a signed
+installer, automatic updates, or a supported stable release line.
 
-It has tabs/navigation with at most 50 open tabs per workspace, website-controlled display titles sanitized to 256 UTF-8 bytes, and live addresses bounded to 4,096 UTF-8 bytes in repeated toolbar IPC/display state while full navigation remains in the page WebContents, up to eight persistent workspaces with separate Chromium storage partitions (one Roomtrail process owns the profile at a time; settings saves refuse output over 1 MiB and flush one bounded temp file before atomic replacement; startup reads at most 1 MiB plus one detection byte from the primary or temp file, predictably recovers a complete interrupted save or defaults, never deletes existing partition directories during settings recovery, bounds workspace names to 32 Unicode characters and normalizes their controls/whitespace, removes unknown workspace fields, repairs malformed or duplicate workspace identifiers and partition references, and uses fresh empty Roomtrail partitions for partition repairs), per-workspace data clearing, website permissions denied by default (including Electron's separate device-permission and display-capture handlers), and a save-location prompt before downloads are written. Page-suggested download names are reduced to one safe filename of at most 180 UTF-8 bytes for that prompt: path components, control characters, Windows-invalid punctuation and trailing dots/spaces are removed or replaced, a short final extension is preserved where possible, and empty, dot-only, or reserved Windows device names fall back to `download`. The user still chooses the destination or cancels. Optional tab restoration is off by default and enabled per workspace; up to 50 sanitized HTTP(S) addresses of at most 1,536 UTF-8 bytes each stay on-device. Credentials, query strings, and fragments are removed. This reduces sensitive state left on disk, but a page whose behavior depends on its query may restore to a different or default state. Opting out or clearing a workspace deletes its saved addresses. Core workspace, tab, and cookie-separation flows passed an isolated smoke test. The packaged local toolbar has a restrictive Content Security Policy that permits its external `renderer.js` and `style.css` while blocking inline/eval and remote scripts, remote connections/resources, objects, frames, workers, base changes, and form navigation. An allowlisted `roomtrail:` application protocol exposes only those three packaged UI files, while main-process navigation and popup guards keep the toolbar on its own document. This is bounded defense-in-depth for Roomtrail's own toolbar, not a policy for website tabs, protection for arbitrary websites, or a full XSS/security review.
+### Five-minute evaluation
 
-**Use dummy data only.** Workspace partitions are not a hardened security boundary. Best-effort ad/tracker filtering is built in using bundled EasyList and EasyPrivacy rules, with a per-host pause/resume control scoped to the current workspace; pausing also allows third-party requests made by pages on that hostname. No more than 100 exact hostnames can be paused per workspace. Persisted exceptions are canonical and deduplicated; invalid or pre-existing excess entries are removed at startup. It can miss trackers or break sites; secure updates, a signed installer, and independent security review are not implemented yet.
+1. Create two workspaces.
+2. Open `example.com` in each.
+3. Pause filtering in one workspace only.
+4. Switch back and confirm filtering remains enabled in the other workspace.
 
-## Privacy status
+Report the build revision, Windows version, steps, expected result, and actual
+result in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues).
+Do not post full personal URLs, page contents, browsing history, credentials,
+profiles, crash dumps, private screenshots, or client information.
 
-The current build contains no app analytics, telemetry, account, or sync service. It does not start an Electron crash-report upload service, and ordinary app behavior does not log browsing URLs. If an active page renderer stops unexpectedly, the browser and toolbar remain open, the tab shows only fixed `ERR_RENDERER_CRASHED` recovery state, and Reload can recover that tab where Electron supports it. There is no crash upload, telemetry, external recovery request, or automatic restart loop; Electron or the operating system may still create local crash artifacts. The command-line-gated Windows localhost smoke crashes and user-reloads the same sensitive-marker page twice, checks fixed app state/UI and captured diagnostics after the repeated failures, triggers one GPU-process crash and verifies bounded browser/page state plus toolbar semantics remain intact, exercises one smoke-only fixed nonzero main-process exit and same-profile relaunch with marker-free captured diagnostics and saved workspace/page restoration, then crashes the toolbar renderer twice: the first crash verifies one automatic toolbar reload preserves browser/page state and semantics, while the second remains unrecovered during a bounded observation window without killing the browser or active page. Roomtrail permits only one automatic toolbar recovery attempt per process to avoid a restart loop. The smoke also performs a bounded, symlink-skipping inventory of candidate crash evidence retained inside its isolated Roomtrail profile. It does not cover a native main-process crash, repeated GPU-process, longer repeated toolbar-renderer, or operating-system crash handling, and broad crash/log privacy review remains open. The developer-only `--roomtrail-filter-debug` switch emits normalized hostnames and non-sensitive filter metadata to console diagnostics; credentials, ports, paths, queries, and fragments are omitted, but CI may retain sanitized failure diagnostics in GitHub logs. New tabs open locally without loading a website. If you search from the address bar, the query goes directly to DuckDuckGo; website and search requests expose ordinary connection information. Local paths and unsupported URL schemes are rejected rather than submitted as searches. Existing page tabs are restricted to top-level HTTP(S) navigation plus the exact local blank-tab state; Roomtrail does not hand blocked schemes to external applications. Bundled filter rules are applied locally, without filter-list downloads or browsing telemetry. Uninstalling Roomtrail keeps its local workspace and browsing data by default; downloads are outside Roomtrail and are kept too. Removing that data requires manually deleting the Roomtrail user-data folder after uninstalling. This is not anonymity protection. See [PRIVACY.md](PRIVACY.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for data flow, rule snapshot, and licences.
+## What the current build does
 
-## Product direction
+- Provides tabs and up to eight persistent workspaces with separate Chromium
+  storage partitions. Workspace partitions are not a hardened security boundary.
+- Denies website permissions by default and asks for a save location before a
+  download is written.
+- Offers optional per-workspace tab restoration, off by default. Saved HTTP(S)
+  addresses are bounded and stripped of credentials, query strings, and fragments.
+- Applies bundled EasyList and EasyPrivacy rules locally. Filtering is best-effort,
+  can miss trackers or break sites, and can be paused per hostname and workspace.
+- Restricts top-level page navigation and popups to the documented HTTP(S) and
+  local blank-tab boundaries; this is not protection from arbitrary websites.
+- Keeps workspace/profile data and downloads after uninstall by default. Manual
+  profile deletion is required to remove retained local browser data.
 
-The goal is a calm, privacy-respecting browser that is free to use and community-maintained. Optional one-time contributions of $5–$10 AUD are a hypothesis, not a requirement or price promise. Security updates remain the priority; no “lifetime updates” promise is made.
+Exact data-flow, retention, filtering, crash-diagnostic, and network-request
+details live in [PRIVACY.md](PRIVACY.md). Security boundaries and limitations
+live in [SECURITY.md](SECURITY.md). Focused automated and manual coverage is
+recorded in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md); passing those checks
+does not establish broad compatibility, accessibility, privacy, or security.
 
-## Verification status
+## Test and package
 
-`npm run check` validates JavaScript syntax. `npm run check:privacy` checks local-path/scheme rejection, saved-URL credential/query/fragment removal, download-suggestion filename sanitization (path/traversal components, controls/newlines, Windows-invalid punctuation, trailing dots/spaces, empty/dot names, reserved Windows device basenames including extensions, and UTF-8 byte bounds), filter-diagnostic redaction, and sample EasyList/EasyPrivacy matches. The filename check verifies only the native save-dialog suggestion, not full download handling, file contents, or malware safety. The Windows workflow uses an isolated `--user-data-dir` to verify the restoration default, URL sanitization, opt-out deletion, serialized Clear space removal of saved URLs, cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic browser-managed OPFS entry plus workspace-configuration and separate-partition preservation, tracker blocking, per-site pause/resume, workspace isolation, legacy/current saved-URL migration and query-free restart restoration, and explicit bounded denial of representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests on a localhost fixture before and after restart and in separate workspace partitions. Its packaged toolbar check covers representative DOM semantics: each button/input has a non-empty name from its label, text, or title; workspace and open-tab tablists each expose one selected item and one tab stop matching app state; and Arrow, Home, and End navigation keeps focus on the intended item after state-driven rerenders. It also behaviorally verifies on a localhost-only fixture that the packaged toolbar starts and remains functional while representative injected inline/eval script, remote script/image/fetch, and form navigation are blocked before reaching the fixture, and a non-allowlisted packaged path is rejected. A static check locks the matching no-inline-resource structure and directives. The packaged local-fixture smoke also sends Windows Ctrl+Plus, Ctrl+Minus, and Ctrl+0 shortcuts from page and toolbar focus; checks visible, tab-specific zoom text and polite atomic status-region updates without announcements on tab switches; checks that page zoom stays within 50%–300%; and checks that focus, active-tab, and page state remain stable. This focused DOM automation is not a screen-reader test and does not assess announcement timing in assistive technology, contrast, full keyboard use, or WCAG compliance; the broad accessibility review remains open. The packaged local-fixture smoke also verifies that a representative HTTP `window.open(..., "_blank")` becomes one ordinary Roomtrail tab without an additional native-window target, while representative `file:`, `mailto:`, `tel:`, `sms:`, `intent:`, `ms-settings:`, `ftp:`, and custom-scheme popup attempts return `null` and create no tab, page/native-window target, or fixture request. A separate packaged smoke covers same-tab assignment, link, form, meta-refresh, and HTTP-redirect attempts across `file:`, `mailto:`, `tel:`, `sms:`, `intent:`, `ms-settings:`, `ftp:`, `data:`, `javascript:`, and custom schemes, verifies containment and sanitized errors, and recovers through local HTTP in the same workspace, tab, and WebContents. It also proves exact `about:blank` and `about:srcdoc` subframes still load while direct and redirected `file:`, external-launch, FTP, `data:`, `blob:`, and custom-scheme subframe attempts create no target or native window and do not replace top-level state. A separate command-line-gated smoke action puts synthetic sensitive markers in a localhost page's DOM/JavaScript memory, local and session storage, and cookie; force-crashes only that active page renderer; and checks that the browser stays alive, captured app stdout/stderr and fixed crash state/UI do not expose those markers, workspace/tab identity and toolbar semantics remain intact, and normal Reload restores the local fixture page. It inventories only the isolated Roomtrail profile, skips symlinks, enforces resolved-path containment, traverses at most 10,000 files, and content-inspects at most 32 candidate files (1 MiB each and 8 MiB total). The OPFS check uses `navigator.storage.getDirectory()` only, verifies deterministic synthetic files in two workspace partitions, and does not inspect host filesystem paths; it does not cover shader cache or WebSQL and does not establish removal of downloaded files, arbitrary operating-system remnants, or secure erasure. The smoke reports whether inspected retained crash evidence contains a marker and does not delete or upload that evidence. The crash IPC handler is absent in normal operation and does not target the toolbar renderer. It opens the packaged legal notice and checks the bundled license/attribution texts. It also uses localhost-only fixtures to check connection-refused and untrusted-certificate failure codes, fixed error UI, captured-diagnostic marker redaction, and same-tab/workspace recovery through navigation and Reload; this does not establish DNS or general site compatibility. It checks legacy array-format workspace settings migration, and builds the NSIS installer for install, CI-simulated 0.1.0-to-0.1.1 upgrade, uninstall, and representative pre-existing profile retention checks on a fresh hosted Windows runner ([workflow runs](https://github.com/vijayaramarao/roomtrail-browser/actions/workflows/windows-build.yml)). These are representative checks, not a full popup/scheme, permission/browser-API, accessibility, security, or real-site compatibility matrix or review. The permission smoke distinguishes denied outcomes from unavailable APIs, unsupported descriptors, and timeouts; its denied-state preflight plus synthetic media device prevents real clipboard, location, MIDI, or camera/microphone access and operating-system prompts. Main-process, toolbar-renderer, GPU-process, operating-system crash-reporting locations outside the isolated profile, repeated-crash, out-of-memory, oversized or excess candidate artifacts, and unrecognized crash-artifact paths remain outside the bounded renderer-crash check, and broad crash/log privacy review remains open; they do not establish migration from an actual older release with an existing Chromium profile or release readiness. The latest observed Windows run for merged PR #4 passed: [run 46937211644](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/46937211644).
+Run the contributor checks before opening a pull request:
 
-The Windows workflow also runs a localhost-only packaged download lifecycle proof. A command-line-gated, token-bound test hook cancels one page-initiated download, explicitly accepts a bounded fixture only at an exact owned temporary destination, and exercises invalid-fixture cleanup. It verifies the accepted byte count and SHA-256 digest, absence of cancellation/error destination or partial files, and containment despite a hostile suggested filename. The hook is unavailable without its dedicated switch and exposes no website IPC/API; normal builds continue to use the native save dialog. Downloads remain outside Roomtrail workspace data and are not removed by “Clear space.” This bounded proof does not inspect content or establish malware safety.
+```sh
+npm run check
+npm run check:privacy
+npm run audit:runtime
+```
 
-## Windows build
+`npm run dist:win` creates an unsigned x64 NSIS installer in `release/`. Pull
+requests run one applicable read-only **Windows build / package** job. It packages
+and verifies the exact PR revision with local fixtures, installer lifecycle checks,
+candidate checksums, source binding, licences, and runtime SBOM evidence. It does
+not contact public websites or publish an official release.
 
-`npm run dist:win` builds an x64 NSIS installer into `release/`. The **Windows build** workflow stores an unsigned artifact for 14 days and verifies a clean install, a CI-simulated 0.1.0-to-0.1.1 upgrade, and uninstall on its ephemeral Windows runner. Before installation it creates a representative local profile and verifies that uninstall retains its workspace configuration and data markers; a sibling AppData sentinel guards against over-broad deletion. This confirms the current default retention policy, but does not verify migration from an actual prior release, installer signing, or general release readiness.
+Official testing-preview assets, when available, are on the free
+[Releases page](https://github.com/vijayaramarao/roomtrail-browser/releases).
+CI artifacts are temporary development builds, not official downloads. Follow
+the [testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md) to verify checksums
+and provenance, and expect an unsigned-installer warning.
 
-## Contribute and share feedback
+## Contribute and get help
 
-Help us improve Roomtrail: tell us what felt clear or confusing, which sites or workflows break, and how setup works on your Windows version. Open an issue for bugs or usability feedback; use pull requests for code and documentation. We especially welcome real-install/upgrade testing, site-compatibility reports, accessibility improvements, and security review. Start with [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues), the [contribution guide](CONTRIBUTING.md), or the [security policy](SECURITY.md). Please use dummy data and never post credentials, browsing history, or private client information.
+Focused bug fixes, documentation improvements, usability feedback, accessibility
+work, compatibility reports, and review are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for setup, evidence boundaries, pull-request
+expectations, and the canonical protocol index.
 
-Maintainers and testers can create a constrained, privacy-safe compatibility report with the optional [manual Windows real-site protocol](docs/WINDOWS-REAL-SITE-TESTING.md). A separate manual-dispatch path can collect one-host packaged-app load evidence, but accurately marks visual compatibility as unclear. Both contact third-party sites only with explicit operator intent, remain outside required CI, and provide bounded evidence for [issue #2](https://github.com/vijayaramarao/roomtrail-browser/issues/2) without completing the broader compatibility gate.
+- Use [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues)
+  for durable bugs and feature requests.
+- Use [Discord](https://discord.gg/VBMCheh7n) for informal community discussion.
+- Use [GitHub private vulnerability reporting](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new)
+  for vulnerabilities—never Discord or a public issue.
 
-The [manual Windows accessibility protocol](docs/WINDOWS-ACCESSIBILITY-TESTING.md) provides privacy-safe, repeatable keyboard, focus, screen-reader, Contrast theme, zoom, and error-announcement checks. It is a test plan, not a claim that the review has been run or passed. The [actual prior-release migration protocol](docs/WINDOWS-PRIOR-RELEASE-MIGRATION.md) similarly defines bounded evidence for a future official-release upgrade; the existing synthetic CI upgrade does not complete that gate.
+## Project direction
 
-Join the [Roomtrail Discord](https://discord.gg/VBMCheh7n) for informal community questions and discussion. Keep durable bug and feature reports in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues), following the [testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md). Report vulnerabilities privately through [GitHub](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new), not in Discord or a public issue.
+The goal is a calm, privacy-respecting browser that is free to use and
+community-maintained. Optional one-time contributions of $5–$10 AUD are a
+hypothesis, not a requirement or price promise. Security updates remain the
+priority; no “lifetime updates” promise is made.
 
-## Status
+## Licence and attribution
 
-Roomtrail is a provisional name and has not been legally cleared. It is independent and unaffiliated with browser vendors. See [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) for remaining work, [LEGAL_REVIEW.md](LEGAL_REVIEW.md) for the repository attribution/compliance review, and [SECURITY.md](SECURITY.md) for vulnerability reporting and update status.
+Roomtrail is licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party
+credit details are in [COPYRIGHT.md](COPYRIGHT.md),
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and
+[DEPENDENCY_ATTRIBUTIONS.md](DEPENDENCY_ATTRIBUTIONS.md). The packaged app's
+offline **Legal** view includes the GPL text and notices.
+
+Roomtrail is a provisional name and has not been legally cleared. It is independent
+and unaffiliated with browser vendors. See [LEGAL_REVIEW.md](LEGAL_REVIEW.md).

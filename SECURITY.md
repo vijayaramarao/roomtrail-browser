@@ -1,20 +1,34 @@
 # Security policy
 
-Roomtrail is experimental, is not independently security-reviewed, and should not be used for sensitive browsing or data. There are no stable releases with a guaranteed support window yet.
+> [!WARNING]
+> Roomtrail is an unsigned testing preview, not a public beta or stable release.
+> It has not received a broad independent security review and is not suitable for
+> sensitive browsing or data. No supported release line or guaranteed response
+> window exists yet.
 
-## Navigation boundary
+## Report a vulnerability privately
+
+1. Open [GitHub private vulnerability reporting](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new).
+2. Provide the affected revision/version, impact, and minimum reproduction details
+   needed for private triage.
+3. Use synthetic data. Do not include passwords, browsing history, client names,
+   personal data, or unrelated secrets.
+
+**Do not post vulnerability or exploit details in a public issue, pull request,
+Discord message, screenshot, log, or protocol report.** If the private form is
+unavailable, contact the maintainer through the GitHub profile and ask only for
+an alternate private reporting route.
+
+The [independent security review protocol](docs/INDEPENDENT-SECURITY-REVIEW.md)
+defines a sanitized public evidence format for a future review. It excludes
+vulnerability details and does not perform or prove review, independence,
+remediation, or release approval. Actionable findings remain private.
+
+## Security boundaries
+
+### Navigation
 
 Ordinary page tabs enforce a main-process top-level navigation allowlist for HTTP(S) and the exact local `about:blank` state. Renderer-initiated navigations and server redirects to other schemes that reach Electron’s navigation events are cancelled at the page WebContents; popup requests are separately denied or opened only as HTTP(S) tabs. Blocked schemes are not handed to external applications. A page-assigned `javascript:` URL is same-document script execution rather than a cancellable top-level navigation; this policy does not restrict scripts a visited page can already run. Subframes and subresources retain Chromium’s normal web-platform behavior, and this boundary is not a substitute for site isolation or an independent security review.
-
-## Reporting a vulnerability
-
-Use the repository's **Security → Report a vulnerability** private reporting form. Private vulnerability reporting is enabled for this repository. Do not publish exploit details or include passwords, browsing history, client names, or other private data.
-
-If the private form is unavailable, contact the maintainer through the GitHub profile and ask for a private reporting route; do not post technical details in a public issue.
-
-## Independent review evidence boundary
-
-The repository includes a [closed-schema independent-review evidence protocol](docs/INDEPENDENT-SECURITY-REVIEW.md) for a future review of one exact revision. Its local report contains only bounded scope metadata, enumerated area outcomes, capped finding/disposition counts, and disclosure-handling assertions. It excludes reviewer identity, vulnerability details, exploit material, private-report references, logs, paths, URLs, credentials, personal/client data, artifacts, and free-form notes. The generator does not perform or prove review, reviewer independence, findings, remediation, or release approval; the broader independent-security-review gate remains open.
 
 ## Updates and support
 

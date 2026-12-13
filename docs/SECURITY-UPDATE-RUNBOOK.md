@@ -110,13 +110,20 @@ If one update spans both classes, apply both reviews.
 
 ## 4. Evaluate a release candidate
 
-Use a reviewed commit on `main`, not a pull-request merge ref. Dispatch the
-Windows workflow at that revision and verify `RELEASE-NOTES.md` names the same
-commit. Download the candidate, verify every `SHA256SUMS.txt` entry, and inspect
-the source/component evidence described in
-[the release checklist](../RELEASE-CHECKLIST.md). Keep the installer, source
-bundle, notes, and checksums from that one workflow together; do not mix or
-replace candidate assets.
+1. Select a reviewed commit on `main`, not a pull-request merge ref.
+2. Dispatch **Windows testing preview** from `main` with that commit's full
+   40-character lowercase SHA in `reviewed_revision`.
+3. Require both the shared package job and provenance-attestation job to pass for
+   that exact revision; a PR's **Windows build / package** check is necessary review
+   evidence but does not create an attested preview candidate.
+4. Download the candidate artifact and verify that its generated
+   `RELEASE-NOTES.md` names the selected commit and every `SHA256SUMS.txt` entry
+   matches.
+5. Inspect the source/component evidence described in
+   [the release checklist](../RELEASE-CHECKLIST.md).
+
+Keep the installer, source bundle, notes, and checksums from that one workflow
+together; do not mix or replace candidate assets.
 
 Withhold a build when the advisory assessment is unresolved; the candidate is
 still affected; provenance, lockfile, source, licence, or revision evidence is

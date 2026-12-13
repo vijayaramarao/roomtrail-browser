@@ -1,10 +1,28 @@
 # Roomtrail release checklist
 
-Status: early community build; not ready for sensitive use or general release. The current change passes focused Windows installer/app checks and an independent diff review; broad security, real-site, actual release migration, and release-process gates remain.
+> [!WARNING]
+> **Status: unsigned Windows testing preview.** Roomtrail is not a public beta,
+> stable release, or sensitive-use browser. **6 public-beta gates and 3 broad-release gates remain open.**
+
+The counts above are the unchecked items in the two gate sections below. Prepared
+items document bounded work already present; they are not broad review or release
+approval. Never check a human/external gate merely because a protocol, generator,
+or focused automated test exists.
 
 ## Limited testing preview posture
 
-A reviewed commit may be offered as a free GitHub prerelease before the public-beta gates are complete, but only as an unsigned Windows x64 testing preview. Its notes and [tester guide](docs/WINDOWS-TESTING-PREVIEW.md) must say that it is experimental, not a beta or stable release, not suitable for sensitive use, manually updated, and unsupported without compatibility or security-update commitments. Discord is for informal discussion, GitHub Issues are the durable feedback record, and vulnerabilities use private reporting. Publishing such a preview does not close any unchecked gate below.
+A reviewed commit may be offered as a free GitHub prerelease before the public-beta gates are complete, but only as an unsigned Windows x64 testing preview.
+
+Every preview must state that it is:
+
+- experimental—not a beta or stable release;
+- unsigned, manually updated, and unsupported;
+- unsuitable for sensitive browsing or data; and
+- offered without compatibility or guaranteed security-update commitments.
+
+Follow the [tester guide](docs/WINDOWS-TESTING-PREVIEW.md). Discord is for informal
+discussion, GitHub Issues are the durable feedback record, and vulnerabilities
+use private reporting. Publishing a preview does not close any unchecked gate.
 
 ## Prepared
 

@@ -1,16 +1,115 @@
-# Contributing
+# Contributing to Roomtrail
 
-Thanks for helping make Roomtrail useful and privacy-respecting. Bug reports, reproducible fixes, usability feedback, and focused feature proposals are welcome.
+Roomtrail welcomes focused bug fixes, documentation improvements, usability
+feedback, accessibility work, compatibility reports, and review.
 
-- Use dummy data. Never include credentials, browsing history, client information, or other private data in issues or pull requests.
-- Explain the user problem and include OS/steps for bugs.
-- Keep app telemetry, tracking, and unnecessary network calls out of contributions. Document any unavoidable third-party requests.
-- Contributions are made available under GPL-3.0-or-later. Contributors retain copyright in their original work; no copyright assignment is requested. Submit only work you own or are authorized to contribute under these terms. Preserve third-party copyright and license notices.
-- Filter-list changes must record upstream versions/commit and preserve required attribution; browser releases must not download new rules automatically.
-- Do not claim security/privacy guarantees unsupported by the implementation.
+> [!IMPORTANT]
+> Roomtrail is an unsigned testing preview, not a public beta or stable release,
+> and is not suitable for sensitive use. Use synthetic data only. Never put
+> credentials, browsing history, personal or
+> client information, private URLs, page contents, profiles, or crash dumps in
+> an issue, pull request, test fixture, log, screenshot, or evidence report.
 
-For site-breakage reports, follow the [Windows real-site protocol](docs/WINDOWS-REAL-SITE-TESTING.md) and add only its sanitized evidence to [issue #2](https://github.com/vijayaramarao/roomtrail-browser/issues/2). Respect each site's terms and rate limits; do not include screenshots, page content, full URLs, credentials, queries, request destinations, browsing history, or private client information.
+## 1. Choose a contribution
 
-For contributor questions and informal discussion, join the [Roomtrail Discord](https://discord.gg/VBMCheh7n). Keep durable bugs and feature requests in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues). Preview testers should follow the [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md).
+1. Check [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues)
+   and [release readiness](RELEASE-CHECKLIST.md).
+2. For a bug, describe the user problem, Windows version, exact revision, steps,
+   expected result, and actual result using dummy data.
+3. For a security vulnerability, stop and follow [SECURITY.md](SECURITY.md).
+   Do not open a public issue or pull request containing vulnerability details.
+4. For protocol-based testing, find the canonical procedure in the
+   [documentation index](docs/README.md). Do not invent or broaden evidence fields.
 
-For security-sensitive vulnerabilities, do not open a public issue with exploit details. Use the enabled private vulnerability reporting form described in [SECURITY.md](SECURITY.md).
+Use [Discord](https://discord.gg/VBMCheh7n) for informal questions. Keep durable
+bugs, proposals, decisions, and sanitized evidence in GitHub.
+
+## 2. Set up the repository
+
+### Prerequisites
+
+- Node.js 22 and npm.
+- Windows for packaged application and installer verification.
+- A disposable test account or VM with synthetic data.
+
+### Install and run
+
+```sh
+npm ci
+npm start
+```
+
+## 3. Make a focused change
+
+- Keep app telemetry, tracking, and unnecessary network requests out of changes.
+  Document any unavoidable third-party request and its privacy effect.
+- Preserve permission denial, navigation containment, data-clearing, diagnostic
+  redaction, workflow least privilege, and exact-revision evidence boundaries.
+- Do not weaken or bypass a check to make a change pass.
+- Do not mark a human/external release gate complete without the required review
+  and exact evidence. A protocol, generator, or passing focused test is not proof
+  that a broad review occurred.
+- Preserve useful copyright, licence, attribution, and contributor credit.
+- Filter-list changes must record the upstream version/commit and preserve required
+  attribution. Released builds must not download new rules automatically.
+- Do not claim privacy, security, accessibility, compatibility, or release
+  guarantees that the implementation and evidence do not establish.
+
+Contributions are made available under GPL-3.0-or-later. Contributors retain
+copyright in their original work; no copyright assignment is requested. Submit
+only work you own or are authorized to contribute under these terms.
+
+## 4. Run local checks
+
+For every code or policy change:
+
+```sh
+npm run check
+npm run check:privacy
+npm run audit:runtime
+```
+
+Also run focused tests for changed scripts or workflows. Useful repository-level
+policy checks include:
+
+```sh
+python scripts/docs-policy.test.py
+python scripts/runtime_sbom.test.py
+python scripts/verify-preview-dispatch.test.py
+python scripts/workflow-attestation.test.py
+```
+
+Dependency changes also require `npm run audit:all` and classification of any
+development/build-chain findings under the
+[security update runbook](docs/SECURITY-UPDATE-RUNBOOK.md).
+
+Windows packaging and smoke tests run in PR CI. Under the current workflow, a PR
+should have one applicable **Windows build / package** check and no deliberately
+skipped job. A green check applies only to that exact head commit.
+
+## 5. Open a pull request
+
+Use the pull request template and:
+
+- explain the user problem and the smallest solution;
+- list privacy, security, network, data-retention, and release-gate effects;
+- list exact commands run and their results;
+- link sanitized evidence or screenshots only when safe and necessary;
+- identify untested paths and remaining risks; and
+- keep unrelated refactors out of the change.
+
+Maintainers may ask for focused tests, exact-head CI, or canonical protocol evidence.
+Do not paste secrets, personal data, private vulnerability details, or raw browsing
+artifacts into CI logs, review comments, or public attachments.
+
+## Evidence and reporting rules
+
+- **General bugs:** use the bug template and synthetic reproduction data.
+- **Site compatibility:** follow
+  [the Windows real-site protocol](docs/WINDOWS-REAL-SITE-TESTING.md). Only its
+  sanitized report belongs in [issue #2](https://github.com/vijayaramarao/roomtrail-browser/issues/2).
+- **Accessibility, crash/log, data-flow, migration, and security review:** use the
+  matching canonical protocol from [docs/README.md](docs/README.md). A generated
+  report records one bounded sample; it does not close a broad release gate.
+- **Vulnerabilities:** use private vulnerability reporting as described in
+  [SECURITY.md](SECURITY.md). Never publish exploit details.
