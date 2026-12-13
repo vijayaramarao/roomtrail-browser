@@ -7,7 +7,10 @@ const PAUSE_RESULTS = new Set(["yes", "no", "unclear", "not-tested"]);
 
 // Keep local/special-purpose ranges and IPv4-embedding transition prefixes away
 // from the hosted evidence proxy, including compressed IPv6 spellings.
-const NON_PUBLIC_ADDRESSES = new net.BlockList();
+const NON_PUBLIC_ADDRESSES = {
+  ipv4: new net.BlockList(),
+  ipv6: new net.BlockList()
+};
 for (const [address, prefix, type] of [
   ["0.0.0.0", 8, "ipv4"], ["10.0.0.0", 8, "ipv4"],
   ["100.64.0.0", 10, "ipv4"], ["127.0.0.0", 8, "ipv4"],
@@ -26,7 +29,7 @@ for (const [address, prefix, type] of [
   ["3fff::", 20, "ipv6"], ["5f00::", 16, "ipv6"],
   ["fc00::", 7, "ipv6"], ["fe80::", 10, "ipv6"],
   ["ff00::", 8, "ipv6"]
-]) NON_PUBLIC_ADDRESSES.addSubnet(address, prefix, type);
+]) NON_PUBLIC_ADDRESSES[type].addSubnet(address, prefix, type);
 
 function normalizePublicHostname(value) {
   if (typeof value !== "string" || !value || value !== value.trim()) throw new Error("site must be a bare public hostname");
@@ -52,7 +55,8 @@ function isPublicAddress(address) {
   const normalized = typeof address === "string" ? address.split("%", 1)[0] : "";
   const kind = net.isIP(normalized);
   if (!kind) return false;
-  return !NON_PUBLIC_ADDRESSES.check(normalized, kind === 4 ? "ipv4" : "ipv6");
+  const type = kind === 4 ? "ipv4" : "ipv6";
+  return !NON_PUBLIC_ADDRESSES[type].check(normalized, type);
 }
 
 function matchingPublicHostname(requested, observed) {
