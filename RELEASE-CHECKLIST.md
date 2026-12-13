@@ -61,6 +61,7 @@ A reviewed commit may be offered as a free GitHub prerelease before the public-b
 ## Before broad release
 
 - [x] Focused independent security review of the current tab-restoration change found no actionable findings.
+- [x] Provide a closed-schema, sanitized evidence protocol for a future independent security review, including fixed application/supply-chain areas, bounded finding counts, conservative outcomes, and private-disclosure assertions. It neither performs nor proves review, independence, remediation, or release approval.
 - [ ] Broader independent security review of the application and remediation.
 - [ ] Durable maintainership, update, and vulnerability-response commitments.
 - [ ] Brand clearance and jurisdiction-appropriate terms/privacy disclosures.

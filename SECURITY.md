@@ -12,6 +12,10 @@ Use the repository's **Security → Report a vulnerability** private reporting f
 
 If the private form is unavailable, contact the maintainer through the GitHub profile and ask for a private reporting route; do not post technical details in a public issue.
 
+## Independent review evidence boundary
+
+The repository includes a [closed-schema independent-review evidence protocol](docs/INDEPENDENT-SECURITY-REVIEW.md) for a future review of one exact revision. Its local report contains only bounded scope metadata, enumerated area outcomes, capped finding/disposition counts, and disclosure-handling assertions. It excludes reviewer identity, vulnerability details, exploit material, private-report references, logs, paths, URLs, credentials, personal/client data, artifacts, and free-form notes. The generator does not perform or prove review, reviewer independence, findings, remediation, or release approval; the broader independent-security-review gate remains open.
+
 ## Updates and support
 
 GitHub dependency vulnerability alerts and Dependabot security update pull requests are enabled. Dependabot also checks the npm lockfile and GitHub Actions each week. npm proposals cover both the runtime dependency shipped with the app and development dependencies used to build it; Actions proposals are grouped to keep routine CI-maintenance noise bounded. Maintainers review updates and CI results; dependency and Actions PRs are not auto-merged.
