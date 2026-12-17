@@ -9,6 +9,8 @@
 
 .restore-control{display:flex;align-items:center;gap:4px;color:#aeb4a6;font-size:9px;white-space:nowrap}.restore-control input{accent-color:#d5fb70}
 
+.workspace-name-form:not([hidden]){display:flex;flex:none}.workspace-name-form input{width:150px;height:26px;border:1px solid #4a5638;background:#10120f;color:#e8ebdf;border-radius:5px;padding:0 8px;font:10px system-ui,sans-serif}.workspace-name-form input::placeholder{color:#777e71}
+
 button:focus-visible,input:focus-visible{outline:2px solid var(--lime);outline-offset:1px}
 
 .tab-loading-indicator{width:9px;height:9px;flex:none;border:1.5px solid #59624c;border-top-color:var(--lime);border-radius:50%;animation:tab-loading-spin .8s linear infinite}.tab.loading .tab-title{font-style:italic}@keyframes tab-loading-spin{to{transform:rotate(360deg)}}

@@ -173,9 +173,36 @@ function enableTablistKeyboardNavigation(tablist) {
 }
 enableTablistKeyboardNavigation(byId("workspaces"));
 enableTablistKeyboardNavigation(byId("tabs"));
-byId("add-workspace").addEventListener("click", async () => {
-  const name = window.prompt("Name this workspace (up to 32 characters):");
-  if (name) await window.browserAPI.addWorkspace(name);
+const addWorkspaceButton = byId("add-workspace");
+const workspaceNameForm = byId("workspace-name-form");
+const workspaceNameInput = byId("workspace-name");
+function closeWorkspaceNameForm({ returnFocus = false } = {}) {
+  workspaceNameForm.hidden = true;
+  workspaceNameInput.value = "";
+  addWorkspaceButton.setAttribute("aria-expanded", "false");
+  if (returnFocus) addWorkspaceButton.focus();
+}
+addWorkspaceButton.addEventListener("click", () => {
+  if (!workspaceNameForm.hidden) { closeWorkspaceNameForm({ returnFocus: true }); return; }
+  workspaceNameForm.hidden = false;
+  addWorkspaceButton.setAttribute("aria-expanded", "true");
+  workspaceNameInput.focus();
+});
+workspaceNameForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const name = workspaceNameInput.value.trim();
+  if (!name) return;
+  closeWorkspaceNameForm({ returnFocus: true });
+  await window.browserAPI.addWorkspace(name);
+});
+workspaceNameInput.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  closeWorkspaceNameForm({ returnFocus: true });
+});
+workspaceNameInput.addEventListener("blur", event => {
+  if (event.relatedTarget === addWorkspaceButton) return;
+  if (!workspaceNameForm.hidden) closeWorkspaceNameForm();
 });
 byId("restore-tabs").addEventListener("change", event => window.browserAPI.setRestoreTabs(event.target.checked));
 byId("end-workspace").addEventListener("click", async () => {

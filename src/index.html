@@ -15,7 +15,10 @@
     <div class="workspace-row">
       <div class="brand"><span class="brand-mark">R</span><span>ROOMTRAIL</span></div>
       <div id="workspaces" class="workspace-list" role="tablist" aria-label="Workspaces"></div>
-      <button id="add-workspace" class="icon-button add-workspace" title="Add a workspace" aria-label="Add a workspace">＋</button>
+      <button id="add-workspace" class="icon-button add-workspace" title="Add a workspace" aria-label="Add a workspace" aria-controls="workspace-name-form" aria-expanded="false">＋</button>
+      <form id="workspace-name-form" class="workspace-name-form" hidden>
+        <input id="workspace-name" aria-label="New workspace name. Press Enter to add or Escape to cancel." placeholder="Workspace name" maxlength="32" spellcheck="false" autocomplete="off">
+      </form>
       <span id="privacy-note" class="privacy-note"><i></i> Protection starting…</span>
       <button id="legal" class="legal-button" type="button" aria-label="About Roomtrail and legal notices">Legal</button>
     </div>

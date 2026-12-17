@@ -928,7 +928,15 @@ async function stopApp(child) {
   const preservedRegistrations = await seedServiceWorker(pageCdp, "preserved workspace");
   assert.match(preservedRegistrations[0].scope, /^http:\/\/publisher\.example:/, "preserved worker should use the fixture origin");
 
-  await cdp.evaluate('window.browserAPI.addWorkspace("Integration")');
+  await cdp.evaluate(`(() => {
+    document.getElementById("add-workspace").click();
+    document.getElementById("workspace-name").value = "Integration";
+    document.getElementById("workspace-name-form").requestSubmit();
+  })()`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.workspaces.find(item => item.id === current.activeWorkspaceId)?.name === "Integration" && current.tabs.length === 1;
+  }, "the toolbar add-workspace form to create and initialize a workspace", app);
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId)?.name, "Integration", "new workspace should become active");
   assert.equal(state.tabs.length, 1, "new workspace should finish initializing its first tab");
