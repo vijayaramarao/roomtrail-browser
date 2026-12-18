@@ -22,7 +22,7 @@ process.emitWarning = (warning, ...args) => {
   return emitWarning(sanitized || warning, ...args);
 };
 
-const TOOLBAR_HEIGHT = 132;
+const TOOLBAR_HEIGHT = 158;
 const HOME_URL = "about:blank";
 const PAGE_ZOOM_FACTORS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const DEFAULT_PAGE_ZOOM_INDEX = PAGE_ZOOM_FACTORS.indexOf(1);
