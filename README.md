@@ -61,8 +61,7 @@ profiles, crash dumps, private screenshots, or client information.
 
 ## What the current build does
 
-- Provides tabs and up to eight persistent workspaces with separate Chromium
-  storage partitions. Workspace partitions are not a hardened security boundary.
+- - Provides tabs with a visible, reduced-motion-aware loading state and up to eight persistent workspaces with separate Chromium storage partitions. New workspaces are named in an inline toolbar field. Workspace partitions are not a hardened security boundary.
 - Denies website permissions by default and asks for a save location before a
   download is written.
 - Offers optional per-workspace tab restoration, off by default. Saved HTTP(S)
@@ -122,6 +121,18 @@ community-maintained. Optional one-time contributions of $5–$10 AUD are a
 hypothesis, not a requirement or price promise. Security updates remain the
 priority; no “lifetime updates” promise is made.
 
+## Community contributions
+
+Roomtrail welcomes focused contributions that follow the [project charter](PROJECT-CHARTER.md), preserve its privacy and security boundaries, and include proportionate testing.
+
+Thank you to [Syamkumar Vasa (`@syamkumar-2111`)](https://github.com/syamkumar-2111) for contributing two shipped usability and accessibility improvements:
+
+- **Accessible tab-loading feedback** — [PR #86](https://github.com/vijayaramarao/roomtrail-browser/pull/86) added a visible loading indicator, `aria-busy` state, accessible loading names, and reduced-motion support.
+- **Inline workspace naming** — [PR #88](https://github.com/vijayaramarao/roomtrail-browser/pull/88) fixed the non-working Add workspace control by replacing unsupported `window.prompt()` behavior with a keyboard-accessible inline naming field.
+
+Both pull requests were merged after their exact-head Windows CI checks passed. These focused improvements do not change Roomtrail’s release status or establish broad accessibility conformance.
+
+Interested contributors can start with the [contribution guide](CONTRIBUTING.md), [project charter](PROJECT-CHARTER.md), and [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues).
 ## Licence and attribution
 
 Roomtrail is licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party
