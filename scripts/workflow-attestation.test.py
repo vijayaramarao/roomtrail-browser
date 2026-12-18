@@ -94,7 +94,19 @@ class WorkflowAttestationTests(unittest.TestCase):
         self.assertIn('actions/artifacts/$ARTIFACT_ID/zip', self.action)
         self.assertIn("candidate-artifact-id: ${{ steps.package.outputs.candidate-artifact-id }}", self.preview)
         self.assertIn("artifact-ids: ${{ needs.package.outputs.candidate-artifact-id }}", self.preview)
-        self.assertIn("uses: actions/attest-build-provenance@v3", self.preview)
+        attestation_actions = [
+            line.strip().removeprefix("uses: ")
+            for line in self.preview.splitlines()
+            if line.strip().startswith("uses: actions/attest-build-provenance@")
+        ]
+        self.assertEqual(len(attestation_actions), 1)
+        self.assertIn(
+            attestation_actions[0],
+            {
+                "actions/attest-build-provenance@v3",
+                "actions/attest-build-provenance@v4",
+            },
+        )
         self.assertIn("subject-path: candidate/*", self.preview)
 
 
