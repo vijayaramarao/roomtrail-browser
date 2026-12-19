@@ -13,6 +13,9 @@ boundaries and link here instead of copying full protocols.
 - [Release checklist](../RELEASE-CHECKLIST.md): canonical prepared/open gate
   state and stable machine-checked gate identifiers. Run
   `python scripts/readiness_status.py` after checklist changes.
+- [Exploratory security roadmap](EXPLORATORY-SECURITY-ROADMAP.md): bounded,
+  not-yet-implemented research into local, explainable social-engineering
+  warnings and supporting controls.
 - [Security policy](../SECURITY.md): private vulnerability reporting, current
   support posture, and security boundaries.
 - [Privacy notice](../PRIVACY.md): local data, retention, diagnostics, filtering,
