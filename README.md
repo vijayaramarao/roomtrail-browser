@@ -25,6 +25,7 @@ Project maintainer: VijayaRamarao BANDLA.
 - **Report a vulnerability privately:** [SECURITY.md](SECURITY.md)
 - **Understand local data and network requests:** [PRIVACY.md](PRIVACY.md)
 - **Review release maturity:** [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)
+- **Review experimental security research:** [Exploratory security roadmap](docs/EXPLORATORY-SECURITY-ROADMAP.md)
 - **Find test and evidence protocols:** [Documentation index](docs/README.md)
 
 ## Run from source
@@ -61,7 +62,7 @@ profiles, crash dumps, private screenshots, or client information.
 
 ## What the current build does
 
-- - Provides tabs with a visible, reduced-motion-aware loading state and up to eight persistent workspaces with separate Chromium storage partitions. New workspaces are named in an inline toolbar field. Workspace partitions are not a hardened security boundary.
+- Provides tabs with a visible, reduced-motion-aware loading state and up to eight persistent workspaces with separate Chromium storage partitions. New workspaces are named in an inline toolbar field. Workspace partitions are not a hardened security boundary.
 - Denies website permissions by default and asks for a save location before a
   download is written.
 - Offers optional per-workspace tab restoration, off by default. Saved HTTP(S)
@@ -78,6 +79,15 @@ details live in [PRIVACY.md](PRIVACY.md). Security boundaries and limitations
 live in [SECURITY.md](SECURITY.md). Focused automated and manual coverage is
 recorded in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md); passing those checks
 does not establish broad compatibility, accessibility, privacy, or security.
+
+## Exploratory security roadmap
+
+Roomtrail plans to research local, explainable warnings for browser-driven
+social engineering. The [exploratory roadmap](docs/EXPLORATORY-SECURITY-ROADMAP.md)
+defines bounded research milestones, safety limits, inert-fixture testing, and
+contributor tasks. This work is experimental and not implemented. Roomtrail does
+not currently claim to be a secure browser, detect malware or phishing, or
+provide hardened workspace isolation.
 
 ## Test and package
 
