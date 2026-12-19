@@ -97,6 +97,13 @@ python scripts/verify-preview-dispatch.test.py
 python scripts/workflow-attestation.test.py
 ```
 
+Changes to Windows signing preparation also require the synthetic, credential-free
+Authenticode policy test on Windows:
+
+```powershell
+./scripts/verify-windows-authenticode.test.ps1
+```
+
 Dependency changes also require `npm run audit:all` and classification of any
 development/build-chain findings under the
 [security update runbook](docs/SECURITY-UPDATE-RUNBOOK.md).

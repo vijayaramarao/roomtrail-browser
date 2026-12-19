@@ -26,6 +26,9 @@ boundaries and link here instead of copying full protocols.
 
 - [Windows testing preview](WINDOWS-TESTING-PREVIEW.md): verify and evaluate an
   unsigned prerelease; includes the exact-main manual workflow boundary.
+- [Windows package signing readiness](WINDOWS-PACKAGE-SIGNING.md): provider-neutral
+  Authenticode mechanism, fail-closed verification, and unresolved operator
+  decisions for a future explicitly signed release path.
 - [Security update triage](SECURITY-UPDATE-RUNBOOK.md): assess dependency,
   Electron/Chromium, and build-chain updates without creating a support SLA.
 - [Prior-release migration](WINDOWS-PRIOR-RELEASE-MIGRATION.md): closed-schema,

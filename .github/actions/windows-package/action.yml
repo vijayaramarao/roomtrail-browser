@@ -29,6 +29,9 @@ runs:
     - name: Check workflow and attestation policy
       shell: pwsh
       run: python scripts/workflow-attestation.test.py
+    - name: Check future Authenticode verification policy with synthetic metadata
+      shell: pwsh
+      run: ./scripts/verify-windows-authenticode.test.ps1
     - name: Check runtime SBOM validation
       shell: pwsh
       run: python scripts/runtime_sbom.test.py

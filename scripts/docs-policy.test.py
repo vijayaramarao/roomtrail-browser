@@ -120,6 +120,27 @@ class DocumentationPolicyTest(unittest.TestCase):
         self.assertIn("npm run report:migration", protocol)
         self.assertIn("genuine published", protocol)
 
+    def test_windows_signing_preparation_is_provider_neutral_and_gate_stays_open(self):
+        checklist = text("RELEASE-CHECKLIST.md")
+        signing_gate = next(line for line in checklist.splitlines() if "package-signing" in line)
+        self.assertTrue(signing_gate.startswith("- [ ]"))
+        self.assertIn("WINDOWS-PACKAGE-SIGNING.md", signing_gate)
+
+        runbook = text("docs/WINDOWS-PACKAGE-SIGNING.md")
+        for requirement in (
+            "electron-builder's maintained Windows signing integration",
+            "Authenticode",
+            "SHA256SUMS.txt",
+            "GitHub build-provenance attestations",
+            "ordinary pull-request packaging",
+            "GitHub encrypted secret",
+            "Decisions requiring maintainer approval",
+            "Get-AuthenticodeSignature",
+            "does not authorize a release or close",
+        ):
+            self.assertIn(requirement, runbook, requirement)
+        self.assertNotIn("- [x] <!-- readiness-gate:public-beta/package-signing", checklist)
+
 
 if __name__ == "__main__":
     unittest.main()
