@@ -70,6 +70,7 @@ class WorkflowAttestationTests(unittest.TestCase):
         expected_commands = [
             "python scripts/verify-preview-dispatch.test.py",
             "python scripts/workflow-attestation.test.py",
+            "./scripts/verify-windows-authenticode.test.ps1",
             "python scripts/runtime_sbom.test.py",
             "npm ci",
             "npm run audit:runtime",
