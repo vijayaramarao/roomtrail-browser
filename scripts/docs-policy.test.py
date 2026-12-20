@@ -19,6 +19,64 @@ def section(body, heading, next_heading=None):
 
 
 class DocumentationPolicyTest(unittest.TestCase):
+    def test_active_public_beta_commercial_policy_closes_only_its_gate(self):
+        policy = text("docs/PUBLIC-BETA-COMMERCIAL-POLICY.md")
+        self.assertIn("Policy state: Active", policy)
+        self.assertNotIn("Policy state: Draft", policy)
+        self.assertIn("Maintainer approval:** VijayaRamarao BANDLA, 2026-12-20", policy)
+        self.assertIn("accepts no payments", policy)
+        self.assertIn("refund process is not applicable", policy)
+        self.assertIn("separate maintainer-approved decision", policy)
+        self.assertIn("legal, privacy, tax, and consumer review", policy)
+
+        for path in ("README.md", "LEGAL_REVIEW.md", "RELEASE-CHECKLIST.md"):
+            self.assertIn("PUBLIC-BETA-COMMERCIAL-POLICY.md", text(path), path)
+        self.assertIn("PUBLIC-BETA-COMMERCIAL-POLICY.md", text("docs/README.md"))
+
+        checklist = text("RELEASE-CHECKLIST.md")
+        commercial_gate = next(
+            line for line in checklist.splitlines()
+            if "readiness-gate:public-beta/commercial-model" in line
+        )
+        self.assertTrue(commercial_gate.startswith("- [x]"))
+        self.assertIn("maintainer-approved", commercial_gate)
+        self.assertIn("future activation requires a separate approved", commercial_gate)
+
+        # A checked gate is valid only for an explicitly active policy; restoring
+        # Draft state without reopening the gate must fail this deterministic test.
+        gate_is_complete = commercial_gate.startswith("- [x]")
+        policy_is_active = "Policy state: Active" in policy
+        self.assertEqual(gate_is_complete, policy_is_active)
+
+    def test_repository_does_not_enable_roomtrail_payment_acceptance(self):
+        funding_paths = (
+            ROOT / ".github" / "FUNDING.yml",
+            ROOT / ".github" / "FUNDING.yaml",
+        )
+        for path in funding_paths:
+            self.assertFalse(path.exists(), f"funding configuration must stay disabled: {path}")
+
+        project_surfaces = [
+            ROOT / "README.md",
+            ROOT / "PROJECT-CHARTER.md",
+            ROOT / "CONTRIBUTING.md",
+            ROOT / "RELEASE-CHECKLIST.md",
+            ROOT / "LEGAL_REVIEW.md",
+            ROOT / "SECURITY.md",
+            ROOT / "PRIVACY.md",
+            ROOT / "package.json",
+            *sorted((ROOT / "docs").glob("*.md")),
+        ]
+        payment_destination = re.compile(
+            r"https?://[^\s)>]*(?:paypal|patreon|stripe|buymeacoffee|ko-fi|"
+            r"opencollective|github\.com/sponsors)",
+            re.IGNORECASE,
+        )
+        for path in project_surfaces:
+            self.assertIsNone(payment_destination.search(path.read_text(encoding="utf-8")), path)
+
+        self.assertNotIn("$5–$10 AUD", text("README.md"))
+
     def test_project_charter_is_canonical_and_linked_from_entry_points(self):
         charter = text("PROJECT-CHARTER.md")
         for heading in (

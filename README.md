@@ -6,7 +6,7 @@ browser, with workspaces as a possible differentiator.
 <!-- readiness-status:start -->
 > [!WARNING]
 > **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
-> **Open gates: 6 public-beta; 3 broad-release.**
+> **Open gates: 5 public-beta; 3 broad-release.**
 <!-- readiness-status:end -->
 > Roomtrail is early, experimental software and has not received a broad
 > independent security review. Use only a disposable test environment and dummy data.
@@ -127,9 +127,14 @@ expectations, and the canonical protocol index.
 ## Project direction
 
 The goal is a calm, privacy-respecting browser that is free to use and
-community-maintained. Optional one-time contributions of $5–$10 AUD are a
-hypothesis, not a requirement or price promise. Security updates remain the
-priority; no “lifetime updates” promise is made.
+community-maintained. Roomtrail does not currently accept payments, donations,
+optional monetary contributions, purchases, paid support fees, subscriptions,
+sponsorships, or other consideration. The maintainer-approved
+[public-beta commercial policy](docs/PUBLIC-BETA-COMMERCIAL-POLICY.md) keeps
+acceptance disabled through public beta. Any future activation requires a
+separately approved seller/support/refund model and applicable legal, privacy,
+tax, and consumer review.
+Security updates remain the priority; no “lifetime updates” promise is made.
 
 ## Community contributions
 

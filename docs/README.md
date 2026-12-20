@@ -21,6 +21,10 @@ boundaries and link here instead of copying full protocols.
 - [Privacy notice](../PRIVACY.md): local data, retention, diagnostics, filtering,
   and network requests.
 - [Legal review](../LEGAL_REVIEW.md): project-name and distribution limitations.
+- [Public-beta commercial policy](PUBLIC-BETA-COMMERCIAL-POLICY.md): active
+  maintainer decision keeping payment and other consideration acceptance
+  disabled through public beta, with separate approval and review required
+  before any future monetization.
 
 ## Maintainer procedures
 
