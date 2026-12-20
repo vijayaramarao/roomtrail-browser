@@ -132,8 +132,10 @@ artifacts into CI logs, review comments, or public attachments.
 
 - **General bugs:** use the bug template and synthetic reproduction data.
 - **Site compatibility:** follow
-  [the Windows real-site protocol](docs/WINDOWS-REAL-SITE-TESTING.md). Only its
-  sanitized report belongs in [issue #2](https://github.com/vijayaramarao/roomtrail-browser/issues/2).
+  [the Windows real-site protocol](docs/WINDOWS-REAL-SITE-TESTING.md). Coordinate
+  categories and hostnames in [issue #2](https://github.com/vijayaramarao/roomtrail-browser/issues/2),
+  use its current-candidate eight-host manual matrix, and publish only the existing
+  sanitized report fields. Older or basic-load-only samples do not close the gate.
 - **Accessibility, crash/log, data-flow, migration, and security review:** use the
   matching canonical protocol from [docs/README.md](docs/README.md). A generated
   report records one bounded sample; it does not close a broad release gate.

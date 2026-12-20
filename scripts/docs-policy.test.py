@@ -178,6 +178,56 @@ class DocumentationPolicyTest(unittest.TestCase):
         self.assertIn("npm run report:migration", protocol)
         self.assertIn("genuine published", protocol)
 
+    def test_real_site_gate_has_bounded_current_candidate_matrix_and_stays_open(self):
+        checklist = text("RELEASE-CHECKLIST.md")
+        gate = next(
+            line for line in checklist.splitlines()
+            if "readiness-gate:public-beta/real-site-compatibility" in line
+        )
+        self.assertTrue(gate.startswith("- [ ]"))
+        for requirement in (
+            "eight hostnames across four categories",
+            "one safe interaction beyond load",
+            "five older basic-load samples",
+        ):
+            self.assertIn(requirement, gate)
+
+        protocol = text("docs/WINDOWS-REAL-SITE-TESTING.md")
+        for requirement in (
+            "## Required current-candidate matrix",
+            "## Evidence sufficiency and review",
+            "Editorial/news information",
+            "Reference/documentation",
+            "Public institution/nonprofit information",
+            "Catalog/listing/discovery",
+            "two independently selected hostnames",
+            "eight hostnames across four categories",
+            "safe representative interaction",
+            "full 40-character Git commit",
+            "workflow-run URL and artifact name/ID",
+            "Windows x64",
+            "canonical UTC time",
+            "fresh temporary profile",
+            "manual report",
+            "Pause filtering **only** after `breaks`",
+            "repeat the entire eight-host matrix",
+            "does not establish universal site compatibility",
+            "cannot be combined with, carried forward to, or counted",
+            "<!-- real-site-evidence revision=<40-character-Git-commit>",
+            "categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0",
+            "maintainer-review=complete",
+            "cannot establish that the linked GitHub content exists",
+        ):
+            self.assertIn(requirement, protocol, requirement)
+        for prohibited in (
+            "Do not publish screenshots",
+            "full URLs",
+            "banking, health, employer, client",
+            "form containing personal data",
+        ):
+            self.assertIn(prohibited, protocol, prohibited)
+        self.assertNotIn("- [x] <!-- readiness-gate:public-beta/real-site-compatibility", checklist)
+
     def test_windows_signing_preparation_is_provider_neutral_and_gate_stays_open(self):
         checklist = text("RELEASE-CHECKLIST.md")
         signing_gate = next(line for line in checklist.splitlines() if "package-signing" in line)

@@ -1,27 +1,70 @@
 # Manual Windows real-site filter compatibility report
 
-This optional maintainer/tester workflow checks a few public sites in a packaged Roomtrail build. It is deliberately **not CI**: contacting third-party sites must remain an explicit, manual action, and a person must judge whether the site's important behavior works.
+This maintainer/tester workflow records a bounded compatibility matrix for one exact packaged Roomtrail Windows candidate. It is deliberately **not CI**: contacting third-party sites must remain an explicit, manual action, and a person must judge whether one representative public interaction works. The existing sanitized reporter and Windows packaging workflow are the evidence path; do not replace them with browser telemetry, a crawler, a public-site CI bot, or remote collection.
 
 ## Safety boundary
 
-- Start from a trusted packaged build and record its exact Git commit.
-- Test only public homepages with dummy data. Do not sign in, submit forms, open account/private pages, or paste a URL.
+- Start from the packaged Windows workflow artifact for one reviewed full 40-character Git commit. Keep the workflow-run URL and artifact name/ID as build provenance, and confirm the package identifies the same revision before testing. Do not rebuild or substitute an executable locally.
+- Use Windows x64 on an edition and release that is still receiving Microsoft security updates. The report must retain the reporter's Windows release/architecture and canonical UTC time; this identifies the sampled environment and does not create a Roomtrail support promise.
+- Test only unauthenticated public pages with dummy data. Do not sign in, create an account, submit a form containing personal data, buy or reserve anything, or test banking, health, employer, client, or other sensitive sites.
 - Supply bare hostnames only. The runner rejects schemes, credentials, ports, paths, query strings, fragments, IP addresses, common local/reserved names, and names that resolve to non-public IP ranges immediately before navigation.
-- The runner creates a fresh temporary profile and tries to delete it on normal exit, Ctrl+C, or termination. If deletion fails it prints a generic warning without exposing the local path; remove the Roomtrail real-site test profile from the system temp directory before sharing the machine.
+- Every invocation creates a fresh temporary profile and tries to delete it on normal exit, Ctrl+C, or termination. Never reuse a normal browsing profile. If deletion fails the runner prints a generic warning without exposing the local path; remove the Roomtrail real-site test profile from the system temp directory before sharing the machine.
 - The generated report contains only the commit, Windows release/architecture, UTC run time, observation mode, public hostname, allowlisted Chromium load error, and constrained outcomes. It excludes full URLs, page titles/content, request destinations, free-form notes, and browsing history.
+- Do not publish screenshots, recordings, page content, full URLs, logs, profiles, network captures, interaction details, or copied error text. DNS, TLS, navigation, load, and redirect-boundary failures may appear publicly only through the report's existing sanitized `Load error` field (`ERR_*` or `none`). If the runner aborts before it can create a row, treat the sample as incomplete and do not paste console output.
 - Running the check still contacts each selected site and its dependencies directly. It also opens a loopback-only, unauthenticated Chromium debugging endpoint for the duration of the run; other local processes could inspect it. Close unrelated untrusted local programs first. This is not anonymity protection, a tracker census, or proof that every feature works.
+
+## Required current-candidate matrix
+
+Coordinate selections in issue #2 before testing so contributors do not duplicate the same sample. Do not add a permanent endorsed target list to the repository. The minimum complete matrix is **eight hostnames across four categories**, with two independently selected hostnames in each category:
+
+1. **Editorial/news information:** follow one visible link to an unauthenticated public article or topic.
+2. **Reference/documentation:** open one public reference, documentation, or explanatory topic through the site's visible navigation.
+3. **Public institution/nonprofit information:** open one public program, publication, or informational detail page; do not enter a citizen-service or account flow.
+4. **Catalog/listing/discovery:** use one public browse, category, pagination, or item-detail control without adding to a cart, booking, purchasing, or submitting personal data.
+
+Within a category, use different registrable domains and, where ownership is reasonably apparent from the public site, different operators. A hostname cannot count in more than one category. Select pages where the stated interaction is available without accepting optional tracking or entering data. For every hostname, basic load alone is insufficient: a human must perform the category's safe representative interaction with filtering enabled and record `works`, `breaks`, or `unclear` using the existing reporter prompt. Do not put the interaction destination or page content in the report.
+
+Eight is the smallest practical sample that pairs each of four materially different ordinary public browsing patterns. The pair reduces dependence on one site's implementation or outage, while eight rows fit in one invocation of the existing ten-host reporter and remain realistic for careful manual observation. This threshold supports only the claim that those eight interactions on that exact candidate and Windows environment were observed to work. It does not establish universal site compatibility, authenticated flows, forms, purchases, media behavior, privacy, security, accessibility, or compatibility on another revision or platform.
+
+## Evidence sufficiency and review
+
+The public-beta real-site gate can close only when all of the following are true:
+
+- one current exact candidate has a successful Windows packaging workflow run, retained run/artifact provenance, and an exact revision matching all report rows;
+- one fresh-profile, manual report contains all eight distinct hostnames, two satisfying each category, with a canonical UTC time and Windows x64 release/architecture still receiving Microsoft security updates;
+- every hostname has a human-observed representative interaction beyond load, every filters-on result is `works`, and every `Pausing filters fixed breakage` value is `not-tested`;
+- a maintainer reviews category independence, build/revision binding, report completeness, sanitization, and the absence of prohibited or unresolved observations, then links the exact issue #2 comment containing the sanitized report and the exact packaging workflow run from the checklist gate; and
+- the checklist's explicit reviewed-evidence record identifies the full revision and states that the accepted report has eight hostnames across four categories. A protocol, hosted load-only report, unreviewed report, or basic-load-only sample is not completion evidence.
+
+When those conditions have been reviewed, checking the gate also requires appending
+this exact closed marker to the end of its checklist line, replacing the angle-bracketed
+values with the reviewed evidence identifiers:
+
+```text
+<!-- real-site-evidence revision=<40-character-Git-commit> issue-comment=https://github.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-<positive-comment-ID> packaging-run=https://github.com/vijayaramarao/roomtrail-browser/actions/runs/<positive-run-ID> categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0 maintainer-review=complete -->
+```
+
+The validator checks the exact repository URLs, positive identifiers, non-placeholder
+full revision, complete matrix counts, all-works outcomes, and completed review marker.
+It cannot establish that the linked GitHub content exists, belongs to the revision, or
+contains honest observations; the maintainer must verify those facts before adding the
+marker.
+
+The five basic-load samples already in issue #2 predate this current-candidate matrix. They are useful history but cannot be combined with, carried forward to, or counted as current-candidate completion evidence.
+
+`breaks` and `unclear` are valid honest observations but are not sufficient to close the gate. When either occurs, keep the gate open, open or update a sanitized issue without page details, and triage privately if the investigation would expose URLs, content, requests, logs, or a vulnerability. Pause filtering **only** after `breaks`; answer whether it fixes the break, and let the runner restore filtering before continuing. A pause result can suggest filter-related breakage but does not prove root cause. After remediation, create and package a new exact revision, verify its provenance, and repeat the entire eight-host matrix in a new temporary profile; do not mix rows from revisions. Site changes, transient failures, runner aborts, prohibited-data exposure, failed profile cleanup, or an unconfirmed filtering restore also make the matrix incomplete and require a fresh run.
 
 ## Run
 
-Build or unpack Roomtrail on Windows, then open PowerShell in the source checkout. Use a new output filename because the runner will not overwrite an existing report:
+Download and unpack the exact Windows workflow artifact on Windows, then open PowerShell in the matching source checkout. Use a new output filename because the runner will not overwrite an existing report:
 
 ```powershell
 npm run report:real-sites -- release\win-unpacked\Roomtrail.exe --revision <40-character-commit> --output real-site-report.md example.com
 ```
 
-Up to 10 public hostnames may be listed. For each one, inspect the visible public homepage and choose `works`, `breaks`, or `unclear` for one representative key action. If it breaks, the runner temporarily pauses filtering, reloads, asks whether that fixed the breakage, and restores filtering before continuing.
+Up to 10 public hostnames may be listed. For gate evidence, pass the eight pre-coordinated hostnames in one invocation. For each one, inspect the visible public homepage, perform the category's safe representative interaction, and choose `works`, `breaks`, or `unclear`. If and only if it breaks, the runner temporarily pauses filtering, reloads, asks whether that fixed the breakage, and restores filtering before continuing.
 
-Review the Markdown file before attaching or pasting it into issue #2. Add explanatory context separately only if it contains no private URLs, credentials, query strings, page content, browsing history, or sensitive client information. Report security vulnerabilities through GitHub private vulnerability reporting instead.
+Review the Markdown file before attaching or pasting it into issue #2. The coordination comment may map bare hostnames to the four categories, and the final review record may link build provenance, but do not add outcome fields or interaction details beyond the reporter's existing sanitized columns. Report security vulnerabilities through GitHub private vulnerability reporting instead.
 
 ## Hosted one-host load evidence
 
