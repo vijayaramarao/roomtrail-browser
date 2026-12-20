@@ -23,6 +23,7 @@ This is a maintainer compliance review, not legal advice, a lawyer's opinion, or
 - Review the exact generated NSIS installer and applicable NSIS compression-module terms. The upstream license matrix is linked in `THIRD_PARTY_NOTICES.md`.
 - Revalidate upstream license metadata and required notices whenever dependencies or filter snapshots change; package metadata is not an independent legal determination.
 - Assess privacy, consumer, tax, and refund obligations for the jurisdictions and business model actually used if payments, hosted services, or user accounts are introduced.
+- The maintainer-approved [public-beta commercial policy](docs/PUBLIC-BETA-COMMERCIAL-POLICY.md) keeps acceptance disabled through public beta. This policy is not legal clearance. Any future monetization still requires a separately approved seller/support/refund model and applicable legal, privacy, tax, and consumer review before activation.
 - Verify that every distributed binary corresponds to a public, matching source revision and carries all required notices before calling it a release.
 
 ## Current release posture

@@ -3,7 +3,7 @@
 <!-- readiness-status:start -->
 > [!WARNING]
 > **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
-> **Open gates: 6 public-beta; 3 broad-release.**
+> **Open gates: 5 public-beta; 3 broad-release.**
 <!-- readiness-status:end -->
 
 This checklist is the canonical readiness source. The counts above are derived from
@@ -79,7 +79,7 @@ use private reporting. Publishing a preview does not close any unchecked gate.
 - [x] <!-- readiness-gate:public-beta/download-lifecycle-smoke --> Packaged Windows localhost smoke proves page-initiated download cancellation leaves no file, explicit command-line-gated acceptance writes only the bounded expected fixture at one contained owned-temp destination, hostile suggested paths cannot escape, and a completed fixture with the wrong digest leaves no destination or partial file. Normal operation retains the native save dialog; downloads remain outside workspace data and “Clear space.”
 - [x] <!-- readiness-gate:public-beta/data-flow-evidence-format --> Provide a privacy-safe closed-schema manual Windows data-flow protocol and local report generator covering search/site requests, filtering and exception scope, workspace persistence/restoration, clearing/uninstall retention, downloads, permissions, diagnostics/crash evidence, candidate/update paths, and third-party services. It records only exact revision, bounded Windows/build metadata, enumerated outcomes, and explicit sanitization; it neither collects traffic nor performs or completes the broad review.
 - [ ] <!-- readiness-gate:public-beta/broad-behavior-review --> Review data flows, broad accessibility, broad crash/log behavior (including main process, toolbar renderer, GPU process, OS handling, repeated failures, and local crash artifacts), broad popup/scheme handling, and site breakage. The focused protocols and toolbar/page-zoom DOM smoke do not establish broad review, screen-reader or announcement-timing validation, contrast, full keyboard, or WCAG-compliance coverage.
-- [ ] <!-- readiness-gate:public-beta/commercial-model --> Decide seller/support/refund model before accepting optional contributions or payments.
+- [x] <!-- readiness-gate:public-beta/commercial-model --> The maintainer-approved [public-beta commercial policy](docs/PUBLIC-BETA-COMMERCIAL-POLICY.md) disables payments, donations, optional contributions, purchases, paid support, subscriptions, sponsorships, and other consideration through public beta. Any future activation requires a separate approved seller/support/refund model and applicable legal, privacy, tax, and consumer review.
 
 ## Before broad release
 

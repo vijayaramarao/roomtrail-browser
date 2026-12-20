@@ -3,7 +3,7 @@
 <!-- readiness-status:start -->
 > [!WARNING]
 > **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
-> **Open gates: 6 public-beta; 3 broad-release.**
+> **Open gates: 5 public-beta; 3 broad-release.**
 <!-- readiness-status:end -->
 
 Roomtrail has not received a broad independent security review. No supported
