@@ -48,7 +48,8 @@ boundaries and link here instead of copying full protocols.
 Use synthetic data in disposable environments. A protocol or generated report
 records only its bounded sample; it does not complete a broad release gate.
 
-- [Real-site compatibility](WINDOWS-REAL-SITE-TESTING.md)
+- [Real-site compatibility](WINDOWS-REAL-SITE-TESTING.md): current-candidate,
+  eight-host manual Windows matrix, sanitized evidence, and gate review criteria.
 - [Accessibility](WINDOWS-ACCESSIBILITY-TESTING.md)
 - [Crash and log privacy](WINDOWS-CRASH-LOG-PRIVACY-REVIEW.md)
 - [Data flow](WINDOWS-DATA-FLOW-REVIEW.md)

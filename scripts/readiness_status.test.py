@@ -88,6 +88,74 @@ class ReadinessStatusTest(unittest.TestCase):
         with self.assertRaisesRegex(readiness.ReadinessError, "README.md: stale readiness status"):
             readiness.validate(self.root)
 
+    def test_real_site_gate_requires_explicit_reviewed_current_candidate_evidence(self):
+        prefix = "- [x] <!-- readiness-gate:public-beta/real-site-compatibility --> Testing was done. "
+        marker = (
+            "<!-- real-site-evidence "
+            "revision=276F34416A37F11EE8D9FEEE9985F9727712325F "
+            "issue-comment=https://github.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-123 "
+            "packaging-run=https://github.com/vijayaramarao/roomtrail-browser/actions/runs/456 "
+            "categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0 "
+            "maintainer-review=complete -->"
+        )
+        incomplete = checklist(
+            [prefix + "Reviewed evidence for eight hostnames across four categories."],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        status = readiness.render_status({"public-beta": 0, "broad-release": 1})
+        (self.root / "RELEASE-CHECKLIST.md").write_text(incomplete + status + "\n", encoding="utf-8")
+        for relative in ("README.md", "CONTRIBUTING.md", "SECURITY.md"):
+            (self.root / relative).write_text(status + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(readiness.ReadinessError, "exact terminal real-site-evidence marker"):
+            readiness.validate(self.root)
+
+        complete = checklist(
+            [prefix + marker],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(complete + status + "\n", encoding="utf-8")
+        _gates, counts = readiness.validate(self.root)
+        self.assertEqual(counts, {"public-beta": 0, "broad-release": 1})
+
+        lowercase = complete.replace(
+            "276F34416A37F11EE8D9FEEE9985F9727712325F",
+            "276f34416a37f11ee8d9feee9985f9727712325f",
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(lowercase + status + "\n", encoding="utf-8")
+        readiness.validate(self.root)
+
+        invalid_markers = (
+            marker.replace("276F34416A37F11EE8D9FEEE9985F9727712325F", "0" * 40),
+            marker.replace(
+                "276F34416A37F11EE8D9FEEE9985F9727712325F",
+                "0123456789abcdef0123456789abcdef01234567",
+            ),
+            marker.replace("issuecomment-123", "issuecomment-0"),
+            marker.replace("actions/runs/456", "actions/runs/0"),
+            marker.replace("vijayaramarao/roomtrail-browser/issues/2", "other/repository/issues/2"),
+            marker.replace(
+                "vijayaramarao/roomtrail-browser/actions/runs",
+                "other/repository/actions/runs",
+            ),
+            marker.replace("issues/2#issuecomment-123", "issues/3#issuecomment-123"),
+            marker.replace("hostnames=8", "hostnames=7"),
+            marker.replace("interactions=8", "interactions=0"),
+            marker.replace("works=8", "works=7"),
+            marker.replace("breaks=0", "breaks=1"),
+            marker.replace("unclear=0", "unclear=1"),
+            marker.replace("maintainer-review=complete", "maintainer-review=pending"),
+            marker + " trailing text",
+        )
+        for invalid_marker in invalid_markers:
+            with self.subTest(invalid_marker=invalid_marker):
+                bad = checklist(
+                    [prefix + invalid_marker],
+                    ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+                )
+                (self.root / "RELEASE-CHECKLIST.md").write_text(bad + status + "\n", encoding="utf-8")
+                with self.assertRaises(readiness.ReadinessError):
+                    readiness.validate(self.root)
+
 
 if __name__ == "__main__":
     unittest.main()

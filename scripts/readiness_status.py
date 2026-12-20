@@ -19,6 +19,21 @@ ANY_CHECKBOX = re.compile(r"^- \[[ x]\] ")
 STATUS = re.compile(
     r"<!-- readiness-status:start -->\n.*?\n<!-- readiness-status:end -->", re.DOTALL
 )
+REAL_SITE_GATE = re.compile(
+    r"^- \[(?P<state>[ x])\] <!-- readiness-gate:public-beta/real-site-compatibility --> "
+    r"(?P<label>.+)$",
+    re.MULTILINE,
+)
+REAL_SITE_EVIDENCE = re.compile(
+    r"<!-- real-site-evidence "
+    r"revision=(?P<revision>[0-9a-fA-F]{40}) "
+    r"issue-comment=https://github\.com/vijayaramarao/roomtrail-browser/"
+    r"issues/2#issuecomment-(?P<issue_comment_id>[1-9][0-9]*) "
+    r"packaging-run=https://github\.com/vijayaramarao/roomtrail-browser/"
+    r"actions/runs/(?P<run_id>[1-9][0-9]*) "
+    r"categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0 "
+    r"maintainer-review=complete -->"
+)
 
 
 class ReadinessError(ValueError):
@@ -79,9 +94,36 @@ def render_status(counts):
     )
 
 
+def placeholder_revision(revision):
+    """Reject unmistakably synthetic full-length hashes without claiming Git verification."""
+    normalized = revision.lower()
+    for period in range(1, 21):
+        unit = normalized[:period]
+        if (unit * ((len(normalized) + period - 1) // period))[: len(normalized)] == normalized:
+            return True
+    return False
+
+
 def validate(root=ROOT):
     checklist = (root / "RELEASE-CHECKLIST.md").read_text(encoding="utf-8")
     gates = parse_gates(checklist)
+    real_site = REAL_SITE_GATE.search(checklist)
+    if real_site and real_site.group("state") == "x":
+        label = real_site.group("label")
+        evidence = list(REAL_SITE_EVIDENCE.finditer(label))
+        if (
+            label.count("<!-- real-site-evidence ") != 1
+            or len(evidence) != 1
+            or evidence[0].end() != len(label)
+        ):
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: checked real-site-compatibility gate requires one exact "
+                "terminal real-site-evidence marker"
+            )
+        if placeholder_revision(evidence[0].group("revision")):
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: real-site-evidence revision is an obvious placeholder"
+            )
     counts = open_counts(gates)
     expected = render_status(counts)
     for relative in ("RELEASE-CHECKLIST.md", "README.md", "CONTRIBUTING.md", "SECURITY.md"):
