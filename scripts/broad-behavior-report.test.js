@@ -66,7 +66,7 @@ test("renders a bounded aggregate only when all exact-revision evidence passes",
 test("rejects placeholder and mismatched revisions", t => {
   const directory = temporary(); t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   assert.throws(() => broad.validateEvidence({ ...manifest(), revision: "0".repeat(40) }, directory), /non-placeholder/);
-  const changed = manifest(); changed.revision = "abcdef123456abcdef123456abcdef123456abcd";
+  const changed = manifest(); changed.revision = "447ccc5e614d0e702cabd3362d44505e7e564fe9";
   assert.throws(() => broad.validateEvidence(changed, directory), /revision does not match/);
 });
 test("rejects incomplete human, site, packaged, and review evidence", t => {
