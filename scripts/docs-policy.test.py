@@ -199,6 +199,43 @@ class DocumentationPolicyTest(unittest.TestCase):
             self.assertIn(requirement, runbook, requirement)
         self.assertNotIn("- [x] <!-- readiness-gate:public-beta/package-signing", checklist)
 
+    def test_release_authority_preparation_preserves_approval_and_support_boundaries(self):
+        checklist = text("RELEASE-CHECKLIST.md")
+        authority_gate = next(
+            line for line in checklist.splitlines()
+            if "readiness-gate:public-beta/support-update-authority" in line
+        )
+        self.assertTrue(authority_gate.startswith("- [ ]"))
+        self.assertIn("RELEASE-AUTHORITY-READINESS.md", authority_gate)
+        self.assertIn("still-open support/update-authority", text("docs/README.md"))
+
+        runbook = text("docs/RELEASE-AUTHORITY-READINESS.md")
+        for heading in (
+            "## Release roles and approval boundary",
+            "## Decisions requiring explicit maintainer approval",
+            "## Exact-revision candidate and review",
+            "## Protected environment and secret boundary",
+            "## Withhold, failure, rollback, revocation, and emergency process",
+            "## Deliberate non-capabilities",
+            "## Evidence required before the gate can close",
+        ):
+            self.assertIn(heading, runbook, heading)
+        normalized = " ".join(runbook.split())
+        for boundary in (
+            "explicit approval from **VijayaRamarao BANDLA**",
+            "must not be its sole reviewer",
+            "Before generating checksums, provenance, or publishing anything",
+            "protected GitHub environment",
+            "creates no guaranteed SLA",
+            "does not implement an automatic updater",
+            "Keep the support/update-authority gate unchecked",
+        ):
+            self.assertIn(boundary, normalized, boundary)
+        self.assertNotIn(
+            "- [x] <!-- readiness-gate:public-beta/support-update-authority",
+            checklist,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
