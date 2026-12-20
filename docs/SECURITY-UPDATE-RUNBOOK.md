@@ -150,5 +150,6 @@ substitute for this evidence.
 The owner-approved targets above do not establish guaranteed
 vulnerability-response commitments. The owner still must define and prove a
 stable support policy, reviewed release authority, signing, and an update-delivery
-mechanism. Those decisions remain release gates; this runbook does not satisfy
-them.
+mechanism. The [release-authority readiness runbook](RELEASE-AUTHORITY-READINESS.md)
+prepares the decisions, controls, and evidence without supplying that approval.
+Those decisions remain release gates; neither runbook satisfies them.

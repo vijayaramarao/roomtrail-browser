@@ -33,6 +33,10 @@ boundaries and link here instead of copying full protocols.
 - [Windows package signing readiness](WINDOWS-PACKAGE-SIGNING.md): provider-neutral
   Authenticode mechanism, fail-closed verification, and unresolved operator
   decisions for a future explicitly signed release path.
+- [Release authority and support-line readiness](RELEASE-AUTHORITY-READINESS.md):
+  provider-neutral role, approval, protected-environment, exact-candidate,
+  failure, and evidence template for the still-open support/update-authority
+  gate; it creates no support commitment or publication authority.
 - [Security update triage](SECURITY-UPDATE-RUNBOOK.md): assess dependency,
   Electron/Chromium, and build-chain updates without creating a support SLA.
 - [Prior-release migration](WINDOWS-PRIOR-RELEASE-MIGRATION.md): closed-schema,
