@@ -34,6 +34,37 @@ REAL_SITE_EVIDENCE = re.compile(
     r"categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0 "
     r"maintainer-review=complete -->"
 )
+PRIOR_RELEASE_MIGRATION_GATE = re.compile(
+    r"^- \[(?P<state>[ x])\] <!-- readiness-gate:public-beta/prior-release-migration --> "
+    r"(?P<label>.+)$",
+    re.MULTILINE,
+)
+PRIOR_RELEASE_MIGRATION_DESCRIPTION = (
+    "Verify migration from an actual prior release with existing user data and Chromium profile "
+    "data. A privacy-bounded [manual Windows protocol](docs/WINDOWS-PRIOR-RELEASE-MIGRATION.md), "
+    "closed JSON Schema, and local validator/report generator define eleven fixed migration, "
+    "uninstall, boundary, provenance, and snapshot-rollback outcomes. Closure requires an unchanged "
+    "genuine published prior release, an exact reviewed newer packaged Windows x64 candidate, eleven "
+    "passes including snapshot restoration, remediation and a complete rerun on a new exact candidate "
+    "after any failure, sanitized reviewed evidence, and the terminal machine-checked evidence marker; "
+    "one passing sample is not a universal migration or data-loss guarantee."
+)
+PRIOR_RELEASE_MIGRATION_EVIDENCE = re.compile(
+    r"<!-- prior-release-migration-evidence "
+    r"prior-version=(?P<prior_version>\d{1,5}\.\d{1,5}\.\d{1,5}) "
+    r"prior-revision=(?P<prior_revision>[0-9a-fA-F]{40}) "
+    r"prior-release=https://github\.com/vijayaramarao/roomtrail-browser/releases/tag/v(?P=prior_version) "
+    r"prior-release-id=[1-9][0-9]* prior-asset-id=[1-9][0-9]* "
+    r"candidate-version=(?P<candidate_version>\d{1,5}\.\d{1,5}\.\d{1,5}) "
+    r"candidate-revision=(?P<candidate_revision>[0-9a-fA-F]{40}) "
+    r"packaging-run=https://github\.com/vijayaramarao/roomtrail-browser/actions/runs/[1-9][0-9]* "
+    r"candidate-artifact-id=[1-9][0-9]* "
+    r"evidence-comment=https://github\.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-[1-9][0-9]* "
+    r"windows=x64 vm=disposable snapshot=restored scenarios=11 passes=11 "
+    r"prior-checksum=verified prior-provenance=verified prior-source-identity=verified "
+    r"candidate-checksum=verified candidate-provenance=verified candidate-source-identity=verified "
+    r"sanitization=complete maintainer-review=complete -->"
+)
 BROAD_BEHAVIOR_GATE = re.compile(
     r"^- \[(?P<state>[ x])\] <!-- readiness-gate:public-beta/broad-behavior-review --> "
     r"(?P<label>.+)$",
@@ -148,6 +179,37 @@ def validate(root=ROOT):
         if placeholder_revision(evidence[0].group("revision")):
             raise ReadinessError(
                 "RELEASE-CHECKLIST.md: real-site-evidence revision is an obvious placeholder"
+            )
+    migration = PRIOR_RELEASE_MIGRATION_GATE.search(checklist)
+    if migration and migration.group("state") == "x":
+        label = migration.group("label")
+        evidence = list(PRIOR_RELEASE_MIGRATION_EVIDENCE.finditer(label))
+        if (
+            not label.startswith(PRIOR_RELEASE_MIGRATION_DESCRIPTION + " ")
+            or label.count("<!-- prior-release-migration-evidence ") != 1
+            or len(evidence) != 1
+            or evidence[0].end() != len(label)
+        ):
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: checked prior-release-migration gate requires one exact "
+                "terminal prior-release-migration-evidence marker"
+            )
+        marker = evidence[0]
+        prior_revision = marker.group("prior_revision")
+        candidate_revision = marker.group("candidate_revision")
+        if placeholder_revision(prior_revision) or placeholder_revision(candidate_revision):
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: prior-release-migration-evidence revision is an obvious placeholder"
+            )
+        if prior_revision.lower() == candidate_revision.lower():
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: migration candidate revision must differ from the prior release"
+            )
+        prior_version = tuple(map(int, marker.group("prior_version").split(".")))
+        candidate_version = tuple(map(int, marker.group("candidate_version").split(".")))
+        if candidate_version <= prior_version:
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: migration candidate version must be newer than the prior release"
             )
     broad_behavior = BROAD_BEHAVIOR_GATE.search(checklist)
     if broad_behavior and broad_behavior.group("state") == "x":
