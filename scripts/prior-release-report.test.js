@@ -14,13 +14,13 @@ function evidence(overrides = {}) {
     windows: { edition: "Windows 11", versionBuild: "24H2 build 26100.7462", architecture: "x64" },
     priorRelease: {
       appVersion: "0.1.0",
-      revision: "1111111111111111111111111111111111111111",
+      revision: "276f34416a37f11ee8d9feee9985f9727712325f",
       packageForm: "installed-nsis",
       source: "official-github-release"
     },
     candidate: {
       appVersion: "0.1.1",
-      revision: "2222222222222222222222222222222222222222",
+      revision: "7d493c162d3312e85453f18a7bc3f32c081692e4",
       packageForm: "installed-nsis",
       source: "testing-prerelease"
     },
@@ -64,11 +64,14 @@ test("requires genuine prior provenance, distinct newer builds, and canonical ti
   assert.throws(() => validateEvidence(evidence({ priorRelease: { ...evidence().priorRelease, source: "local-build" } })), /source is unsupported/);
   assert.throws(() => validateEvidence(evidence({ candidate: { ...evidence().candidate, appVersion: "0.1.0" } })), /newer/);
   assert.throws(() => validateEvidence(evidence({ candidate: { ...evidence().candidate, revision: evidence().priorRelease.revision } })), /must differ/);
+  assert.throws(() => validateEvidence(evidence({ priorRelease: { ...evidence().priorRelease, revision: "0".repeat(40) } })), /non-placeholder/);
+  assert.throws(() => validateEvidence(evidence({ candidate: { ...evidence().candidate, revision: "0123456789abcdef".repeat(3).slice(0, 40) } })), /non-placeholder/);
   assert.throws(() => validateEvidence(evidence({ generatedAt: "2026-12-13T05:00:00Z" })), /canonical UTC/);
 });
 
 test("requires bounded metadata, fixed outcomes, and completed sanitization", () => {
   assert.throws(() => validateEvidence(evidence({ windows: { ...evidence().windows, edition: "Windows Server" } })), /edition/);
+  assert.throws(() => validateEvidence(evidence({ windows: { ...evidence().windows, architecture: "arm64" } })), /x64/);
   const arbitrary = evidence();
   arbitrary.results.snapshotRollback = "probably-pass";
   assert.throws(() => validateEvidence(arbitrary), /invalid outcome/);
@@ -86,6 +89,7 @@ test("JSON Schema stays closed and aligned with validator scenarios and outcomes
   assert.deepEqual(schema.properties.results.required, SCENARIOS.map(([id]) => id));
   assert.deepEqual(schema.$defs.outcome.enum, ["pass", "fail", "blocker", "not-tested"]);
   assert.equal(schema.properties.priorRelease.properties.source.const, "official-github-release");
+  assert.equal(schema.properties.windows.properties.architecture.const, "x64");
 });
 
 test("CLI refuses overwrite and accepts a bounded evidence file", () => {

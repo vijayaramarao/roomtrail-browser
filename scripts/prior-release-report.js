@@ -39,10 +39,19 @@ function compareVersions(left, right) {
   return 0;
 }
 
+function placeholderRevision(revision) {
+  const normalized = revision.toLowerCase();
+  for (let period = 1; period <= 20; period += 1) {
+    const unit = normalized.slice(0, period);
+    if (unit.repeat(Math.ceil(normalized.length / period)).slice(0, normalized.length) === normalized) return true;
+  }
+  return false;
+}
+
 function validateBuild(value, label, sources) {
   exactFields(value, BUILD_FIELDS, label);
   const version = parseVersion(value.appVersion, `${label} appVersion`);
-  if (!/^[0-9a-f]{40}$/i.test(value.revision || "")) throw new Error(`${label} revision must be a full 40-character Git commit hash`);
+  if (!/^[0-9a-f]{40}$/i.test(value.revision || "") || placeholderRevision(value.revision)) throw new Error(`${label} revision must be a non-placeholder full 40-character Git commit hash`);
   if (value.packageForm !== "installed-nsis") throw new Error(`${label} packageForm must be installed-nsis`);
   if (!sources.includes(value.source)) throw new Error(`${label} source is unsupported`);
   return { ...value, appVersion: version.text, revision: value.revision.toLowerCase(), version };
@@ -57,7 +66,7 @@ function validateEvidence(evidence) {
   exactFields(evidence.windows, WINDOWS_FIELDS, "windows");
   if (!["Windows 10", "Windows 11"].includes(evidence.windows.edition)) throw new Error("unsupported Windows edition");
   if (!/^[0-9]{2}H[12] build [0-9]{4,6}(\.[0-9]{1,6})?$/.test(evidence.windows.versionBuild || "")) throw new Error("versionBuild must use the documented bounded form");
-  if (!["x64", "arm64"].includes(evidence.windows.architecture)) throw new Error("unsupported Windows architecture");
+  if (evidence.windows.architecture !== "x64") throw new Error("architecture must be x64");
 
   const priorRelease = validateBuild(evidence.priorRelease, "priorRelease", ["official-github-release"]);
   const candidate = validateBuild(evidence.candidate, "candidate", ["testing-prerelease", "official-github-release"]);
@@ -125,4 +134,4 @@ if (require.main === module) {
   catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 1; }
 }
 
-module.exports = { SCENARIOS, overallOutcome, renderReport, validateEvidence };
+module.exports = { SCENARIOS, overallOutcome, placeholderRevision, renderReport, validateEvidence };

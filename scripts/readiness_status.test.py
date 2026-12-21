@@ -156,6 +156,97 @@ class ReadinessStatusTest(unittest.TestCase):
                 with self.assertRaises(readiness.ReadinessError):
                     readiness.validate(self.root)
 
+    def test_prior_release_migration_gate_requires_genuine_reviewed_evidence(self):
+        prefix = (
+            "- [x] <!-- readiness-gate:public-beta/prior-release-migration --> "
+            + readiness.PRIOR_RELEASE_MIGRATION_DESCRIPTION
+            + " "
+        )
+        marker = (
+            "<!-- prior-release-migration-evidence "
+            "prior-version=0.1.0 "
+            "prior-revision=276f34416a37f11ee8d9feee9985f9727712325f "
+            "prior-release=https://github.com/vijayaramarao/roomtrail-browser/releases/tag/v0.1.0 "
+            "prior-release-id=123 prior-asset-id=456 "
+            "candidate-version=0.1.1 "
+            "candidate-revision=7d493c162d3312e85453f18a7bc3f32c081692e4 "
+            "packaging-run=https://github.com/vijayaramarao/roomtrail-browser/actions/runs/789 "
+            "candidate-artifact-id=1011 "
+            "evidence-comment=https://github.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-1213 "
+            "windows=x64 vm=disposable snapshot=restored scenarios=11 passes=11 "
+            "prior-checksum=verified prior-provenance=verified prior-source-identity=verified "
+            "candidate-checksum=verified candidate-provenance=verified candidate-source-identity=verified "
+            "sanitization=complete maintainer-review=complete -->"
+        )
+        status = readiness.render_status({"public-beta": 0, "broad-release": 1})
+        for relative in ("README.md", "CONTRIBUTING.md", "SECURITY.md"):
+            (self.root / relative).write_text(status + "\n", encoding="utf-8")
+
+        missing = checklist(
+            [prefix + "No marker."],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(missing + status + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(readiness.ReadinessError, "terminal prior-release-migration-evidence marker"):
+            readiness.validate(self.root)
+
+        complete = checklist(
+            [prefix + marker],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(complete + status + "\n", encoding="utf-8")
+        _gates, counts = readiness.validate(self.root)
+        self.assertEqual(counts, {"public-beta": 0, "broad-release": 1})
+
+        invalid_markers = (
+            marker.replace("276f34416a37f11ee8d9feee9985f9727712325f", "0" * 40),
+            marker.replace("7d493c162d3312e85453f18a7bc3f32c081692e4", "0123456789abcdef" * 2 + "01234567"),
+            marker.replace("7d493c162d3312e85453f18a7bc3f32c081692e4", "276f34416a37f11ee8d9feee9985f9727712325f"),
+            marker.replace("candidate-version=0.1.1", "candidate-version=0.1.0"),
+            marker.replace("candidate-version=0.1.1", "candidate-version=0.0.9"),
+            marker.replace("releases/tag/v0.1.0", "releases/tag/v0.0.9"),
+            marker.replace("vijayaramarao/roomtrail-browser/releases", "other/repository/releases"),
+            marker.replace("prior-release-id=123", "prior-release-id=0"),
+            marker.replace("prior-asset-id=456", "prior-asset-id=0"),
+            marker.replace("actions/runs/789", "actions/runs/0"),
+            marker.replace("vijayaramarao/roomtrail-browser/actions", "other/repository/actions"),
+            marker.replace("candidate-artifact-id=1011", "candidate-artifact-id=0"),
+            marker.replace("issuecomment-1213", "issuecomment-0"),
+            marker.replace("issues/2#issuecomment-1213", "issues/3#issuecomment-1213"),
+            marker.replace("vijayaramarao/roomtrail-browser/issues", "other/repository/issues"),
+            marker.replace("windows=x64", "windows=arm64"),
+            marker.replace("vm=disposable", "vm=reused"),
+            marker.replace("snapshot=restored", "snapshot=pending"),
+            marker.replace("scenarios=11", "scenarios=10"),
+            marker.replace("passes=11", "passes=10"),
+            marker.replace("prior-checksum=verified", "prior-checksum=pending"),
+            marker.replace("prior-provenance=verified", "prior-provenance=pending"),
+            marker.replace("prior-source-identity=verified", "prior-source-identity=pending"),
+            marker.replace("candidate-checksum=verified", "candidate-checksum=pending"),
+            marker.replace("candidate-provenance=verified", "candidate-provenance=pending"),
+            marker.replace("candidate-source-identity=verified", "candidate-source-identity=pending"),
+            marker.replace("sanitization=complete", "sanitization=pending"),
+            marker.replace("maintainer-review=complete", "maintainer-review=pending"),
+            marker + " trailing text",
+        )
+        for invalid_marker in invalid_markers:
+            with self.subTest(invalid_marker=invalid_marker):
+                bad = checklist(
+                    [prefix + invalid_marker],
+                    ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+                )
+                (self.root / "RELEASE-CHECKLIST.md").write_text(bad + status + "\n", encoding="utf-8")
+                with self.assertRaises(readiness.ReadinessError):
+                    readiness.validate(self.root)
+
+        changed_description = checklist(
+            ["- [x] <!-- readiness-gate:public-beta/prior-release-migration --> Reviewed. " + marker],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(changed_description + status + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(readiness.ReadinessError, "terminal prior-release-migration-evidence marker"):
+            readiness.validate(self.root)
+
     def test_broad_behavior_gate_requires_exact_terminal_reviewed_evidence(self):
         prefix = (
             "- [x] <!-- readiness-gate:public-beta/broad-behavior-review --> "

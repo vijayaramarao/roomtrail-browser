@@ -9,16 +9,21 @@ gate. The existing CI-synthesized same-source version bump does not qualify.
 
 - Use a disposable Windows VM with no existing Roomtrail installation or profile.
 - Use only an unchanged prior installer published on Roomtrail's GitHub Releases
-  page. Independently verify its published SHA-256 checksum, release version/tag,
-  and exact 40-character source revision. A locally rebuilt or edited old package,
-  copied profile, same-source version bump, or unidentifiable artifact is invalid.
-- Use an exact reviewed newer candidate. Independently verify its checksum, version,
-  exact source revision, and approved source before installation.
+  page. Independently verify its published SHA-256 checksum, build provenance,
+  release version/tag, positive GitHub release and asset IDs, and exact 40-character
+  source revision. A locally rebuilt or edited old package, copied profile,
+  same-source version bump, or unidentifiable artifact is invalid.
+- Use an exact reviewed newer packaged Windows x64 candidate from the manual
+  packaging workflow. Independently verify its workflow artifact ID, checksum,
+  build-provenance attestation, version, exact source revision, and approved source
+  before installation.
 - Use only synthetic workspace names, localhost fixture state, and random synthetic
   markers. Never use or copy an existing user profile.
-- Keep installer URLs, release tags, checksums, artifact identifiers, local paths,
-  and synthetic marker values in the private release-control record, not this
-  evidence object or report.
+- Keep installer URLs, checksums, local paths, and synthetic marker values in the
+  private release-control record, not this evidence object or report. Gate closure
+  records only the public prior-release link, positive release/asset/workflow/artifact
+  IDs, exact revisions, and the sanitized reviewed-evidence comment required by the
+  terminal marker below.
 - Do not retain or transcribe profiles, file paths, URLs or hostnames, page content,
   browsing history, cookies or storage values, credentials, screenshots or
   recordings, logs or dumps, client data, synthetic marker values, or free-form
@@ -71,6 +76,11 @@ possible, mark unobserved later scenarios `not-tested`, restore the snapshot, an
 record the bounded rollback outcome. Handle necessary details separately under the
 same privacy boundary; they do not belong in this report.
 
+Any `fail`, `blocker`, or `not-tested` outcome prevents closure. Remediate the
+cause, package a new exact candidate revision, restore a clean disposable VM, and
+rerun all eleven scenarios; do not combine results across candidates or treat a
+synthetic same-source version bump as prior-release evidence.
+
 ## Validated report
 
 Create a local JSON file matching
@@ -93,12 +103,32 @@ that any step occurred.
 ## Gate rule and limits
 
 The migration gate remains open until all eleven scenarios pass with an unchanged
-genuine published prior release and exact reviewed newer candidate on a disposable
-VM, with provenance independently confirmed. Publishing this protocol, generating
-a report, or passing focused tests does not change that gate.
+genuine published prior release and exact reviewed newer packaged Windows x64
+candidate on a disposable VM, with checksums, provenance, and source identity
+independently confirmed. Publishing this protocol, generating a report, or passing
+focused tests does not change that gate.
+
+After reviewing the sanitized passing report and the private release-control
+record, a maintainer may check the gate only by appending the exact terminal
+`prior-release-migration-evidence` marker enforced by
+`scripts/readiness_status.py`. It binds the prior semantic version to its public
+immutable release plus positive GitHub release and asset IDs, and binds the newer
+semantic version and revision to the exact successful packaging run and artifact.
+It also records the reviewed issue #2 comment, Windows x64 disposable-VM/snapshot
+boundary, all eleven passes, checksum/provenance/source-identity verification,
+sanitization review, and maintainer review. Obvious placeholder revisions, equal or
+non-newer candidates, zero IDs, missing fields, non-terminal markers, and trailing
+text are rejected. The public marker contains no profile data, paths, checksums,
+installer URL, storage values, or synthetic marker values. Use the field order in
+`PRIOR_RELEASE_MIGRATION_EVIDENCE` and replace every uppercase token in this
+non-matching template before appending it to the single-line gate:
+
+```text
+<!-- prior-release-migration-evidence prior-version=PRIOR_VERSION prior-revision=PRIOR_REVISION prior-release=https://github.com/vijayaramarao/roomtrail-browser/releases/tag/vPRIOR_VERSION prior-release-id=PRIOR_RELEASE_ID prior-asset-id=PRIOR_ASSET_ID candidate-version=CANDIDATE_VERSION candidate-revision=CANDIDATE_REVISION packaging-run=https://github.com/vijayaramarao/roomtrail-browser/actions/runs/PACKAGING_RUN_ID candidate-artifact-id=CANDIDATE_ARTIFACT_ID evidence-comment=https://github.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-EVIDENCE_COMMENT_ID windows=x64 vm=disposable snapshot=restored scenarios=11 passes=11 prior-checksum=verified prior-provenance=verified prior-source-identity=verified candidate-checksum=verified candidate-provenance=verified candidate-source-identity=verified sanitization=complete maintainer-review=complete -->
+```
 
 One passing sample does not establish compatibility with every release, Windows
 version, damaged profile, interrupted install, unsupported manual edit, in-place
 downgrade, or future migration. Snapshot restoration is environment rollback, not
-an application rollback feature. Keep migration checks in every later release
-process.
+an application rollback feature, and this evidence is not a universal migration or
+data-loss guarantee. Keep migration checks in every later release process.
