@@ -34,6 +34,31 @@ REAL_SITE_EVIDENCE = re.compile(
     r"categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0 "
     r"maintainer-review=complete -->"
 )
+BROAD_BEHAVIOR_GATE = re.compile(
+    r"^- \[(?P<state>[ x])\] <!-- readiness-gate:public-beta/broad-behavior-review --> "
+    r"(?P<label>.+)$",
+    re.MULTILINE,
+)
+BROAD_BEHAVIOR_DESCRIPTION = (
+    "Review one exact packaged Windows revision under the aggregate "
+    "[broad behavior evidence protocol](docs/WINDOWS-BROAD-BEHAVIOR-REVIEW.md): human "
+    "accessibility (keyboard, visible focus, screen-reader timing, 200% zoom/reflow, contrast, "
+    "and reduced motion), data flows/retention, crash/log privacy and local artifacts, repeated "
+    "failures/recovery, OS/scheme and popup handling, and site breakage. Closure requires all "
+    "source evidence to pass, exact workflow/revision binding, remediation and full retest after "
+    "failures, and the terminal machine-checked review marker; bounded evidence is not universal "
+    "accessibility, privacy, security, compatibility, or WCAG conformance."
+)
+BROAD_BEHAVIOR_EVIDENCE = re.compile(
+    r"<!-- broad-behavior-evidence "
+    r"revision=(?P<revision>[0-9a-fA-F]{40}) "
+    r"issue-comment=https://github\.com/vijayaramarao/roomtrail-browser/"
+    r"issues/2#issuecomment-[1-9][0-9]* "
+    r"packaging-run=https://github\.com/vijayaramarao/roomtrail-browser/"
+    r"actions/runs/[1-9][0-9]* "
+    r"accessibility=pass data-flow=pass crash-log=pass real-sites=pass "
+    r"packaged-checks=pass maintainer-review=complete -->"
+)
 
 
 class ReadinessError(ValueError):
@@ -123,6 +148,24 @@ def validate(root=ROOT):
         if placeholder_revision(evidence[0].group("revision")):
             raise ReadinessError(
                 "RELEASE-CHECKLIST.md: real-site-evidence revision is an obvious placeholder"
+            )
+    broad_behavior = BROAD_BEHAVIOR_GATE.search(checklist)
+    if broad_behavior and broad_behavior.group("state") == "x":
+        label = broad_behavior.group("label")
+        evidence = list(BROAD_BEHAVIOR_EVIDENCE.finditer(label))
+        if (
+            not label.startswith(BROAD_BEHAVIOR_DESCRIPTION + " ")
+            or label.count("<!-- broad-behavior-evidence ") != 1
+            or len(evidence) != 1
+            or evidence[0].end() != len(label)
+        ):
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: checked broad-behavior-review gate requires one exact "
+                "terminal broad-behavior-evidence marker"
+            )
+        if placeholder_revision(evidence[0].group("revision")):
+            raise ReadinessError(
+                "RELEASE-CHECKLIST.md: broad-behavior-evidence revision is an obvious placeholder"
             )
     counts = open_counts(gates)
     expected = render_status(counts)

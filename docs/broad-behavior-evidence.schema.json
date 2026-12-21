@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roomtrail.example/schemas/broad-behavior-evidence-v1.json",
+  "title": "Roomtrail public-beta broad behavior review evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "generatedAt", "packaging", "sourceEvidence", "realSiteReview", "packagedChecks", "review"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "revision": { "type": "string", "pattern": "^[0-9a-fA-F]{40}$" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "packaging": {
+      "type": "object", "additionalProperties": false,
+      "required": ["workflowRunUrl", "artifactName", "revisionVerified"],
+      "properties": {
+        "workflowRunUrl": { "type": "string", "pattern": "^https://github\\.com/vijayaramarao/roomtrail-browser/actions/runs/[1-9][0-9]*$" },
+        "artifactName": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z._ -]{0,99}$" },
+        "revisionVerified": { "const": true }
+      }
+    },
+    "sourceEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["accessibility", "crashLog", "dataFlow", "realSiteReport"],
+      "properties": {
+        "accessibility": { "$ref": "#/$defs/file" },
+        "crashLog": { "$ref": "#/$defs/file" },
+        "dataFlow": { "$ref": "#/$defs/file" },
+        "realSiteReport": { "$ref": "#/$defs/file" }
+      }
+    },
+    "realSiteReview": {
+      "type": "object", "additionalProperties": false,
+      "required": ["issueCommentUrl", "categories", "hostnames", "interactions", "works", "breaks", "unclear", "maintainerReviewCompleted"],
+      "properties": {
+        "issueCommentUrl": { "type": "string", "pattern": "^https://github\\.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-[1-9][0-9]*$" },
+        "categories": { "const": 4 }, "hostnames": { "const": 8 }, "interactions": { "const": 8 },
+        "works": { "const": 8 }, "breaks": { "const": 0 }, "unclear": { "const": 0 },
+        "maintainerReviewCompleted": { "const": true }
+      }
+    },
+    "packagedChecks": {
+      "type": "object", "additionalProperties": false,
+      "required": ["navigationAndSchemeHandling", "failureAndRecovery", "popupHandling", "dataClearingAndRetention"],
+      "properties": {
+        "navigationAndSchemeHandling": { "const": "pass" },
+        "failureAndRecovery": { "const": "pass" },
+        "popupHandling": { "const": "pass" },
+        "dataClearingAndRetention": { "const": "pass" }
+      }
+    },
+    "review": {
+      "type": "object", "additionalProperties": false,
+      "required": ["humanEvidenceReviewed", "failuresRemediatedAndRetested", "sanitizationCompleted", "privateVulnerabilitiesExcluded"],
+      "properties": {
+        "humanEvidenceReviewed": { "const": true },
+        "failuresRemediatedAndRetested": { "const": true },
+        "sanitizationCompleted": { "const": true },
+        "privateVulnerabilitiesExcluded": { "const": true }
+      }
+    }
+  },
+  "$defs": {
+    "file": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]{0,126}\\.(json|md)$" }
+  }
+}

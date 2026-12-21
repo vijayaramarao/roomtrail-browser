@@ -53,6 +53,8 @@ records only its bounded sample; it does not complete a broad release gate.
 - [Accessibility](WINDOWS-ACCESSIBILITY-TESTING.md)
 - [Crash and log privacy](WINDOWS-CRASH-LOG-PRIVACY-REVIEW.md)
 - [Data flow](WINDOWS-DATA-FLOW-REVIEW.md)
+- [Broad behavior review](WINDOWS-BROAD-BEHAVIOR-REVIEW.md): aggregate closure
+  protocol binding the existing manual reports and packaged checks to one revision.
 - [Independent security review](INDEPENDENT-SECURITY-REVIEW.md)
 
 Keep private vulnerabilities and actionable security-review findings out of

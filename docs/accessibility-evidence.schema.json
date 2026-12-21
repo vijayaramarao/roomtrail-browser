@@ -37,7 +37,7 @@
     "results": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["keyboardOperation", "visibleFocus", "workspaceTabSemantics", "screenReaderNamesStatesOrder", "zoomFeedbackLayout", "errorAnnouncements", "contrastTheme"],
+      "required": ["keyboardOperation", "visibleFocus", "workspaceTabSemantics", "screenReaderNamesStatesOrder", "zoomFeedbackLayout", "errorAnnouncements", "contrastTheme", "reducedMotion"],
       "properties": {
         "keyboardOperation": { "$ref": "#/$defs/outcome" },
         "visibleFocus": { "$ref": "#/$defs/outcome" },
@@ -45,7 +45,8 @@
         "screenReaderNamesStatesOrder": { "$ref": "#/$defs/outcome" },
         "zoomFeedbackLayout": { "$ref": "#/$defs/outcome" },
         "errorAnnouncements": { "$ref": "#/$defs/outcome" },
-        "contrastTheme": { "$ref": "#/$defs/outcome" }
+        "contrastTheme": { "$ref": "#/$defs/outcome" },
+        "reducedMotion": { "$ref": "#/$defs/outcome" }
       }
     },
     "sanitizationReviewCompleted": { "const": true }

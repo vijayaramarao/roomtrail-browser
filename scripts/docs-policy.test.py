@@ -228,6 +228,33 @@ class DocumentationPolicyTest(unittest.TestCase):
             self.assertIn(prohibited, protocol, prohibited)
         self.assertNotIn("- [x] <!-- readiness-gate:public-beta/real-site-compatibility", checklist)
 
+    def test_broad_behavior_gate_has_exact_revision_aggregate_and_stays_open(self):
+        checklist = text("RELEASE-CHECKLIST.md")
+        gate = next(
+            line for line in checklist.splitlines()
+            if "readiness-gate:public-beta/broad-behavior-review" in line
+        )
+        self.assertTrue(gate.startswith("- [ ]"))
+        self.assertIn("WINDOWS-BROAD-BEHAVIOR-REVIEW.md", gate)
+        protocol = text("docs/WINDOWS-BROAD-BEHAVIOR-REVIEW.md")
+        for requirement in (
+            "one full, non-placeholder Git commit",
+            "Human Windows accessibility",
+            "200%/300% zoom and reflow/operability",
+            "Windows reduced motion",
+            "Data flows and retention",
+            "Crash/log privacy, repeated failures, recovery, and local artifacts",
+            "OS/scheme containment",
+            "eight manual interactions across four categories",
+            "Any failure requires remediation",
+            "newly packaged exact revision",
+            "private vulnerability reporting",
+            "not universal accessibility, privacy, security, or compatibility assurance",
+            "<!-- broad-behavior-evidence revision=<40-character-Git-commit>",
+        ):
+            self.assertIn(requirement, protocol, requirement)
+        self.assertNotIn("- [x] <!-- readiness-gate:public-beta/broad-behavior-review", checklist)
+
     def test_windows_signing_preparation_is_provider_neutral_and_gate_stays_open(self):
         checklist = text("RELEASE-CHECKLIST.md")
         signing_gate = next(line for line in checklist.splitlines() if "package-signing" in line)

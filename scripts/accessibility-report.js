@@ -8,7 +8,8 @@ const CHECKS = Object.freeze([
   ["screenReaderNamesStatesOrder", "Screen-reader names, states, reading order, and navigation announcements"],
   ["zoomFeedbackLayout", "Zoom feedback and 200%/300% layout"],
   ["errorAnnouncements", "Load/crash error announcements and recovery"],
-  ["contrastTheme", "Windows Contrast theme presentation"]
+  ["contrastTheme", "Windows Contrast theme presentation"],
+  ["reducedMotion", "Windows reduced-motion behavior"]
 ]);
 const OUTCOMES = new Set(["pass", "fail", "blocker", "not-tested"]);
 const TOP_LEVEL_FIELDS = ["schemaVersion", "revision", "generatedAt", "windows", "assistiveTechnology", "results", "sanitizationReviewCompleted"];

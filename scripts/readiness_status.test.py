@@ -156,6 +156,70 @@ class ReadinessStatusTest(unittest.TestCase):
                 with self.assertRaises(readiness.ReadinessError):
                     readiness.validate(self.root)
 
+    def test_broad_behavior_gate_requires_exact_terminal_reviewed_evidence(self):
+        prefix = (
+            "- [x] <!-- readiness-gate:public-beta/broad-behavior-review --> "
+            + readiness.BROAD_BEHAVIOR_DESCRIPTION
+            + " "
+        )
+        marker = (
+            "<!-- broad-behavior-evidence "
+            "revision=276f34416a37f11ee8d9feee9985f9727712325f "
+            "issue-comment=https://github.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-123 "
+            "packaging-run=https://github.com/vijayaramarao/roomtrail-browser/actions/runs/456 "
+            "accessibility=pass data-flow=pass crash-log=pass real-sites=pass "
+            "packaged-checks=pass maintainer-review=complete -->"
+        )
+        status = readiness.render_status({"public-beta": 0, "broad-release": 1})
+        for relative in ("README.md", "CONTRIBUTING.md", "SECURITY.md"):
+            (self.root / relative).write_text(status + "\n", encoding="utf-8")
+
+        missing = checklist(
+            [prefix + "No marker."],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(missing + status + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(readiness.ReadinessError, "terminal broad-behavior-evidence marker"):
+            readiness.validate(self.root)
+
+        complete = checklist(
+            [prefix + marker],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(complete + status + "\n", encoding="utf-8")
+        _gates, counts = readiness.validate(self.root)
+        self.assertEqual(counts, {"public-beta": 0, "broad-release": 1})
+
+        weak = checklist(
+            ["- [x] <!-- readiness-gate:public-beta/broad-behavior-review --> Reviewed. " + marker],
+            ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+        )
+        (self.root / "RELEASE-CHECKLIST.md").write_text(weak + status + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(readiness.ReadinessError, "terminal broad-behavior-evidence marker"):
+            readiness.validate(self.root)
+
+        invalid_markers = (
+            marker.replace("276f34416a37f11ee8d9feee9985f9727712325f", "0" * 40),
+            marker.replace("issuecomment-123", "issuecomment-0"),
+            marker.replace("issues/2#issuecomment-123", "issues/3#issuecomment-123"),
+            marker.replace("vijayaramarao/roomtrail-browser/issues/2", "other/repository/issues/2"),
+            marker.replace("actions/runs/456", "actions/runs/0"),
+            marker.replace("vijayaramarao/roomtrail-browser/actions/runs", "other/repository/actions/runs"),
+            marker.replace("accessibility=pass", "accessibility=incomplete"),
+            marker.replace("packaged-checks=pass", "packaged-checks=unknown"),
+            marker.replace("maintainer-review=complete", "maintainer-review=pending"),
+            marker + " trailing text",
+        )
+        for invalid_marker in invalid_markers:
+            with self.subTest(invalid_marker=invalid_marker):
+                bad = checklist(
+                    [prefix + invalid_marker],
+                    ["- [ ] <!-- readiness-gate:broad-release/review --> Review gate."],
+                )
+                (self.root / "RELEASE-CHECKLIST.md").write_text(bad + status + "\n", encoding="utf-8")
+                with self.assertRaises(readiness.ReadinessError):
+                    readiness.validate(self.root)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,6 +61,13 @@ Roomtrail's `Ctrl+Plus`, `Ctrl+Minus`, and `Ctrl+0` change **page content zoom**
 3. Confirm text and control boundaries remain perceivable, visible focus is distinct, selected and error states do not rely on color alone, and Windows does not hide labels or controls. Record failures rather than claiming a contrast ratio unless it was separately measured with an identified standard tool.
 4. Turn the Contrast theme off and confirm Roomtrail remains operable.
 
+## 7. Windows reduced motion
+
+1. In Windows Settings > Accessibility > Visual effects, turn **Animation effects** off. Do not edit Roomtrail CSS or use a browser extension.
+2. Repeat workspace and open-tab selection, opening and closing Legal, creating and closing a tab, load-error recovery, and page-zoom changes using the keyboard and chosen screen reader.
+3. Confirm every state change remains perceivable, focus and announcements occur at the expected time, and no essential information depends on animation. Record a failure for delayed, missing, or duplicate visual or spoken state feedback.
+4. Restore the original Windows animation setting after the sample.
+
 ## Validated evidence format
 
 After the human run, copy the following fixed-field JSON to a local temporary file and replace only the values. Use `pass`, `fail`, `blocker`, or `not-tested` for every result. Split keyboard operation from visible focus so a keyboard-functional control cannot hide a visual-focus failure. Do not infer or automate outcomes.
@@ -92,7 +99,8 @@ After the human run, copy the following fixed-field JSON to a local temporary fi
     "screenReaderNamesStatesOrder": "not-tested",
     "zoomFeedbackLayout": "not-tested",
     "errorAnnouncements": "not-tested",
-    "contrastTheme": "not-tested"
+    "contrastTheme": "not-tested",
+    "reducedMotion": "not-tested"
   },
   "sanitizationReviewCompleted": true
 }
