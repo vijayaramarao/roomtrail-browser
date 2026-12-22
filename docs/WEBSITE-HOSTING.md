@@ -1,65 +1,46 @@
-# Roomtrail website hosting
+# Roomtrail website deployment
 
-The static website in [`site/`](../site/) is designed for Cloudflare Pages with
-direct Git integration. It has no framework, dependency install, or generated
-build output.
+The official project website is [roomtrail.org](https://roomtrail.org/). Its
+static source lives in [site/](../site/) in this repository.
 
-## Create the Pages project
+## Production source of truth
 
-1. In the Cloudflare dashboard, choose **Workers & Pages → Create → Pages →
-   Connect to Git** and authorize the `vijayaramarao/roomtrail-browser`
-   repository.
-2. Use project name `roomtrail` (or `roomtrail-site` if that name is occupied).
-3. Set **Production branch** to `main`.
-4. Set **Framework preset** to `None`.
-5. Leave **Root directory** and **Build command** blank.
-6. Set **Build output directory** to `site`.
-7. Do not add environment variables; the site requires none.
+The site is deployed as static assets by the existing Cloudflare Worker
+roomtrail-browser, connected to vijayaramarao/roomtrail-browser.
 
-Cloudflare will create a `*.pages.dev` deployment and deploy each change to
-`main`. Pull requests receive preview deployments through the Git integration.
+- Production branch: main
+- Cloudflare Worker project: roomtrail-browser
+- Repository path: /
+- Production deploy command: npx wrangler deploy
+- Runtime bindings, variables, and secrets: none
 
-## Delegate DNS from Unstoppable
+Changes merged to GitHub main are the production source. Edit the site in this
+repository; do not create a second Pages project or manually upload a separate
+copy. Cloudflare's Worker build should remain connected to the repository and
+production branch.
 
-Do this only after Cloudflare has accepted `roomtrail.org` as a zone.
+## Domains and canonical URL
 
-1. Add `roomtrail.org` to Cloudflare and note the two Cloudflare nameservers
-   assigned to the zone. They are account-specific and must not be guessed or
-   copied from another zone.
-2. In Unstoppable Domains, open the DNS or nameserver settings for
-   `roomtrail.org`, choose custom nameservers, and replace the current
-   nameservers with the two assigned by Cloudflare.
-3. Wait until Cloudflare reports the zone **Active** before attaching either
-   custom domain to Pages. Nameserver propagation can take time.
+The production Worker has both roomtrail.org and www.roomtrail.org attached as
+custom domains. Cloudflare manages the required DNS records; do not add
+placeholder A or AAAA records manually.
 
-Do not manually create placeholder A, AAAA, or CNAME records before adding the
-Pages custom domains. Cloudflare creates and validates the required records
-when the domains are attached.
+The apex is canonical. In the roomtrail.org zone, the Single Redirect rule is:
 
-## Attach the domains and redirect `www`
+- Match expression: (http.host eq "www.roomtrail.org")
+- Target expression: concat("https://roomtrail.org", http.request.uri.path)
+- Status: 301
+- Preserve query string: enabled
 
-1. In the Pages project, open **Custom domains** and add `roomtrail.org`.
-2. After it is active, add `www.roomtrail.org` to the same Pages project.
-3. In **Rules → Redirect Rules**, create a single redirect rule:
-   - Match: hostname equals `www.roomtrail.org`
-   - Target: `concat("https://roomtrail.org", http.request.uri.path)`
-   - Status: `301`
-   - Preserve query string: enabled
-4. Verify both `https://roomtrail.org/` and a path/query on the `www`
-   hostname.
+Keep the apex page's canonical and Open Graph URLs pointed at
+https://roomtrail.org/. Verify a path and query on www redirect to the same path
+and query on the apex.
 
-The page declares `https://roomtrail.org/` as its canonical URL. The redirect
-rule makes that choice consistent for visitors and search engines. A repository
-`_redirects` file is intentionally not used because Cloudflare Pages static
-redirects do not reliably provide hostname-only canonicalization.
+## Local review
 
-## Local verification
+The site is plain HTML and CSS with no runtime third-party requests. Review the
+source from the repository root with a local static file server at /site/. For
+a focused project check, run npm run check:site.
 
-Run:
-
-```sh
-npm run check:site
-```
-
-For a visual check, serve the repository root with any static file server and
-open `/site/`. The site itself makes no runtime third-party requests.
+This checks site structure and policy; it does not establish application
+security, accessibility conformance, or release readiness.
