@@ -11,6 +11,7 @@ roomtrail-browser, connected to vijayaramarao/roomtrail-browser.
 - Production branch: `main`
 - Cloudflare Worker project: roomtrail-browser
 - Repository path: /
+- Build output directory: `site` (static asset directory)
 - Production deploy command: npx wrangler deploy
 - Runtime bindings, variables, and secrets: none
 
