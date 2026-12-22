@@ -8,11 +8,14 @@ static source lives in [site/](../site/) in this repository.
 The site is deployed as static assets by the existing Cloudflare Worker
 roomtrail-browser, connected to vijayaramarao/roomtrail-browser.
 
-- Production branch: main
+- Production branch: `main`
 - Cloudflare Worker project: roomtrail-browser
 - Repository path: /
 - Production deploy command: npx wrangler deploy
 - Runtime bindings, variables, and secrets: none
+
+Cloudflare's PR preview deployment is not the production source of truth;
+production changes only when the reviewed site source is merged to `main`.
 
 Changes merged to GitHub main are the production source. Edit the site in this
 repository; do not create a second Pages project or manually upload a separate
