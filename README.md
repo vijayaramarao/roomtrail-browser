@@ -3,7 +3,13 @@
 Roomtrail is an open-source experiment toward a simpler, privacy-first desktop
 browser, with workspaces as a possible differentiator.
 
-**Official project website:** [roomtrail.org](https://roomtrail.org/)
+**Official project and news website:** [roomtrail.org](https://roomtrail.org/)
+
+Website news and status summaries are informational. This GitHub repository
+remains the canonical location for source code, issues, release downloads,
+checksums and provenance, and vulnerability reporting;
+[RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) remains the canonical readiness
+record.
 
 <!-- readiness-status:start -->
 > [!WARNING]

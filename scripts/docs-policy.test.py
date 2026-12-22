@@ -137,6 +137,26 @@ class DocumentationPolicyTest(unittest.TestCase):
             self.assertEqual(body.count("<!-- readiness-status:start -->"), 1, path)
             self.assertEqual(body.count("<!-- readiness-status:end -->"), 1, path)
 
+    def test_official_website_preserves_repository_and_readiness_authority(self):
+        readme = text("README.md")
+        self.assertIn(
+            "**Official project and news website:** [roomtrail.org](https://roomtrail.org/)",
+            readme,
+        )
+        self.assertIn("Website news and status summaries are informational.", readme)
+        for canonical_repository_role in (
+            "source code",
+            "issues",
+            "release downloads",
+            "checksums and provenance",
+            "vulnerability reporting",
+        ):
+            self.assertIn(canonical_repository_role, readme)
+        self.assertIn(
+            "[RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) remains the canonical readiness",
+            readme,
+        )
+
     def test_entry_points_state_preview_boundary(self):
         for path in ("README.md", "CONTRIBUTING.md", "SECURITY.md"):
             body = text(path).lower()
