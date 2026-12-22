@@ -29,7 +29,7 @@ The production Worker has both roomtrail.org and www.roomtrail.org attached as
 custom domains. Cloudflare manages the required DNS records; do not add
 placeholder A or AAAA records manually.
 
-The apex is canonical. In the roomtrail.org zone, the Single Redirect rule is:
+The domain is registered through Unstoppable Domains, with Cloudflare serving the zone. The apex is canonical. In the roomtrail.org zone, the Single Redirect rule is:
 
 - Match expression: (http.host eq "www.roomtrail.org")
 - Target expression: concat("https://roomtrail.org", http.request.uri.path)
