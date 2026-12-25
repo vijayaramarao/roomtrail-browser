@@ -70,7 +70,7 @@ function matchingPublicHostname(requested, observed) {
   }
 }
 
-function renderReport({ revision, windowsVersion, generatedAt, results, observation = "manual" }) {
+function renderReport({ revision, windowsVersion, generatedAt, results, profileRemoved, observation = "manual" }) {
   if (!new Set(["manual", "load-only"]).has(observation)) throw new Error("invalid observation mode");
   const rows = results.map(result => {
     if (!OUTCOMES.has(result.outcome) || !PAUSE_RESULTS.has(result.pauseFixed)) throw new Error("invalid report result");
@@ -81,7 +81,7 @@ function renderReport({ revision, windowsVersion, generatedAt, results, observat
 - Build revision: \`${normalizeRevision(revision)}\`
 - Windows version: \`${String(windowsVersion).replace(/[^0-9A-Za-z._ -]/g, "") || "not-recorded"}\`
 - Run time (UTC): \`${new Date(generatedAt).toISOString()}\`
-- Profile: fresh temporary Roomtrail profile, removed after the run on a best-effort basis
+- Profile: fresh temporary Roomtrail profile; automatic cleanup: ${profileRemoved === true ? "removed" : profileRemoved === false ? "failed — manual removal required; run incomplete" : "not confirmed"}
 - Observation: ${observation === "manual" ? "manual filters-on compatibility check" : "automated filters-on load only; visual compatibility was not assessed"}
 
 | Public hostname | Load error | Filters-on result | Pausing filters fixed breakage |
@@ -94,4 +94,14 @@ This report contains no full URLs, query strings, credentials, page titles/conte
 `;
 }
 
-module.exports = { isPublicAddress, matchingPublicHostname, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode };
+function removeTemporaryProfile(directory, remove = require("node:fs").rmSync) {
+  try {
+    // Electron files can remain locked briefly after taskkill returns.
+    remove(directory, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { removeTemporaryProfile, isPublicAddress, matchingPublicHostname, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode };

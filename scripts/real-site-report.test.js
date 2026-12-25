@@ -54,3 +54,20 @@ test("labels load-only evidence without claiming a human compatibility result", 
   assert.match(report, /no person assessed page content or behavior/i);
   assert.doesNotMatch(report, /Results are manual observations/i);
 });
+
+test("temporary profile removal requests bounded retries and reports only the outcome", () => {
+  const { removeTemporaryProfile } = require("./real-site-report");
+  const input = { revision: "a".repeat(40), windowsVersion: "10", generatedAt: 0, results: [] };
+  const removed = removeTemporaryProfile("private-directory", (directory, options) => {
+    assert.equal(directory, "private-directory");
+    assert.deepEqual(options, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+  });
+  assert.equal(removed, true);
+  assert.match(renderReport({ ...input, profileRemoved: removed }), /automatic cleanup: removed/);
+  const failed = removeTemporaryProfile("private-directory", () => { throw new Error("locked private-directory"); });
+  assert.equal(failed, false);
+  const report = renderReport({ ...input, profileRemoved: failed });
+  assert.match(report, /automatic cleanup: failed .*manual removal required; run incomplete/);
+  assert.doesNotMatch(report, /private-directory|\blocked\b|cleanup: removed/);
+  assert.match(renderReport(input), /automatic cleanup: not confirmed/);
+});

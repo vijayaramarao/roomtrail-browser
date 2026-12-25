@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline/promises");
 const { spawn, execFileSync } = require("node:child_process");
-const { isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
+const { removeTemporaryProfile, isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
 const { listenPublicNetworkProxy } = require("./public-network-proxy");
 
 function usage() {
@@ -172,7 +172,8 @@ let publicNetworkProxy;
     }
     results.push({ hostname: state.activeHostname, errorCode, outcome, pauseFixed });
   }
-  const report = renderReport({ revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results, observation: options.loadOnly ? "load-only" : "manual" });
+  const profileRemoved = cleanup();
+  const report = renderReport({ profileRemoved, revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results, observation: options.loadOnly ? "load-only" : "manual" });
   fs.mkdirSync(path.dirname(options.output), { recursive: true });
   fs.writeFileSync(options.output, report, { encoding: "utf8", flag: "wx" });
   process.stdout.write("Sanitized compatibility report written. Review it before sharing.\n");
@@ -182,17 +183,21 @@ let publicNetworkProxy;
 }).finally(cleanup);
 
 function cleanup() {
+  if (!userDataDir) return;
   rl?.close();
   cdp?.close();
   publicNetworkProxy?.close();
   if (app && app.exitCode === null) {
     try { execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
   }
-  if (userDataDir) {
-    try { fs.rmSync(userDataDir, { recursive: true, force: true }); }
-    catch { process.stderr.write("Temporary profile cleanup failed. Remove the Roomtrail real-site test profile from the system temp directory.\n"); }
-    userDataDir = undefined;
+  const directory = userDataDir;
+  userDataDir = undefined;
+  if (!removeTemporaryProfile(directory)) {
+    process.exitCode = 1;
+    process.stderr.write("Temporary profile cleanup failed. Remove the Roomtrail real-site test profile from the system temp directory. Repeat the run for evidence.\n");
+    return false;
   }
+  return true;
 }
 process.once("SIGINT", () => { cleanup(); process.exit(130); });
 process.once("SIGTERM", () => { cleanup(); process.exit(143); });
