@@ -62,7 +62,9 @@ Download and unpack the exact Windows workflow artifact on Windows, then open Po
 npm run report:real-sites -- release\win-unpacked\Roomtrail.exe --revision <40-character-commit> --output real-site-report.md example.com
 ```
 
-Up to 10 public hostnames may be listed. For gate evidence, pass the eight pre-coordinated hostnames in one invocation. For each one, inspect the visible public homepage, perform the category's safe representative interaction, and choose `works`, `breaks`, or `unclear`. If and only if it breaks, the runner temporarily pauses filtering, reloads, asks whether that fixed the breakage, and restores filtering before continuing.
+Up to 10 public hostnames may be listed. For gate evidence, pass the eight pre-coordinated hostnames in one invocation. For each one, inspect the visible public homepage, perform the category's safe representative interaction on that same hostname, wait for loading to finish, and choose `works`, `breaks`, or `unclear`. If and only if it breaks, the runner temporarily pauses filtering, reloads, asks whether that fixed the breakage, and restores filtering before continuing.
+
+If no report appears, note only the fixed stage label locally: check arguments and unused output name (`args`), app launch or controls (`startup`, `debug`), public resolution or load (`dns`, `navigation`), same-host interaction or filtering state (`interaction`, `filter`), profile removal (`cleanup`), or output permissions (`report`). The stage is not a diagnosis. Do not share console output.
 
 Review the Markdown file before attaching or pasting it into issue #2. The coordination comment may map bare hostnames to the four categories, and the final review record may link build provenance, but do not add outcome fields or interaction details beyond the reporter's existing sanitized columns. Report security vulnerabilities through GitHub private vulnerability reporting instead.
 
