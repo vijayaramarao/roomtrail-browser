@@ -37,8 +37,11 @@ function files(directory) {
   fs.writeFileSync(path.join(directory, "accessibility.json"), JSON.stringify(a11y));
   fs.writeFileSync(path.join(directory, "crash.json"), JSON.stringify(crash));
   fs.writeFileSync(path.join(directory, "flow.json"), JSON.stringify(flow));
+  writeSites(directory, true);
+}
+function writeSites(directory, profileRemoved) {
   const results = Array.from({ length: 8 }, (_, index) => ({ hostname: `site-${index + 1}.com`, errorCode: "none", outcome: "works", pauseFixed: "not-tested" }));
-  fs.writeFileSync(path.join(directory, "sites.md"), realSite.renderReport({ revision: REVISION, windowsVersion: "10.0.26100 x64", generatedAt: "2026-12-21T03:30:00.000Z", results }));
+  fs.writeFileSync(path.join(directory, "sites.md"), realSite.renderReport({ revision: REVISION, windowsVersion: "10.0.26100 x64", generatedAt: "2026-12-21T03:30:00.000Z", profileRemoved, results }));
 }
 function manifest() {
   return {
@@ -62,6 +65,13 @@ test("renders a bounded aggregate only when all exact-revision evidence passes",
   assert.match(report, /not universal accessibility, privacy, security, or compatibility assurance/);
   assert.match(report, /vulnerabilities remain private/);
   assert.doesNotMatch(report, /accessibility\.json|site-1|[A-Z]:\\/);
+});
+test("rejects failed or unconfirmed real-site profile removal", t => {
+  const directory = temporary(); t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  for (const profileRemoved of [false, undefined]) {
+    writeSites(directory, profileRemoved);
+    assert.throws(() => broad.validateEvidence(manifest(), directory), /canonical manual report/);
+  }
 });
 test("rejects placeholder and mismatched revisions", t => {
   const directory = temporary(); t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
