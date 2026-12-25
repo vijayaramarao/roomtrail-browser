@@ -119,6 +119,8 @@ async function choose(rl, prompt, choices) {
   }
 }
 
+const stages = new Set(["args", "startup", "debug", "dns", "navigation", "interaction", "filter", "cleanup", "report"]);
+let stage = "args";
 let app;
 let cdp;
 let userDataDir;
@@ -129,6 +131,7 @@ let publicNetworkProxy;
   const options = parseArgs(process.argv.slice(2));
   if (!fs.existsSync(options.appPath)) throw new Error("Packaged Roomtrail executable not found");
   if (fs.existsSync(options.output)) throw new Error("Output report already exists; choose a new file");
+  stage = "startup";
   userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-real-sites-"));
   const debugPort = await freePort();
   const appArgs = [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`];
@@ -139,6 +142,7 @@ let publicNetworkProxy;
   }
   app = spawn(options.appPath, appArgs, { stdio: "ignore", windowsHide: false });
   app.on("error", () => {});
+  stage = "debug";
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
@@ -147,38 +151,58 @@ let publicNetworkProxy;
   cdp = await connect(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "Roomtrail controls", app);
   if (!options.loadOnly) {
+    stage = "interaction";
     rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     process.stdout.write("Use only public sites and dummy data. Do not sign in, submit forms, or visit private/account pages.\n");
   }
   const results = [];
   for (const hostname of options.sites) {
+    stage = "dns";
     const allowedHostnames = await allowedHostnamesFor(hostname);
-    process.stdout.write(`\nTesting ${hostname} with filters on. Inspect only its public homepage in Roomtrail.\n`);
+    stage = "navigation";
     await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(`https://${hostname}/`)})`);
     const state = await waitForSettledSite(cdp, app, allowedHostnames, "the selected public hostname or its validated www redirect to settle");
+    stage = "filter";
     if (!state.protectionEnabled || state.siteFilteringPaused) throw new Error("filtering is not confirmed on for the selected site");
     const errorCode = safeErrorCode(state.activeError);
+    stage = "interaction";
+    if (!options.loadOnly) {
+      process.stdout.write("Perform one safe public interaction beyond load with filters on. Stay on the same hostname. Choose unclear if you cannot test safely.\n");
+    }
     const outcome = options.loadOnly ? "unclear" : await choose(rl, "Did your chosen key content/action work with filters on?", ["works", "breaks", "unclear"]);
+    if (!options.loadOnly) {
+      const current = await cdp.evaluate("window.browserAPI.state()");
+      if (current?.activeHostname !== state.activeHostname || current.tabs?.find(tab => tab.active)?.loading ||
+          !current.protectionEnabled || current.siteFilteringPaused) throw new Error("Unexpected interaction state");
+    }
     let pauseFixed = "not-tested";
     if (outcome === "breaks") {
       process.stdout.write("Pausing filtering for this hostname and reloading. This allows its third-party requests.\n");
+      stage = "filter";
       if (await cdp.evaluate("window.browserAPI.toggleSiteFiltering()") !== true) throw new Error("could not confirm filtering pause");
       const pausedState = await waitForSettledSite(cdp, app, new Set([state.activeHostname]), "the paused-filter reload to settle");
       if (!pausedState.protectionEnabled || !pausedState.siteFilteringPaused) throw new Error("filtering pause was not confirmed");
-      pauseFixed = await choose(rl, "Did pausing filters fix the breakage?", ["yes", "no", "unclear"]);
+      stage = "interaction";
+      pauseFixed = await choose(rl, "Repeat the same safe interaction on this hostname. Did pausing filters fix the breakage?", ["yes", "no", "unclear"]);
+      stage = "filter";
+      const current = await cdp.evaluate("window.browserAPI.state()");
+      if (current?.activeHostname !== state.activeHostname || !current.siteFilteringPaused) throw new Error("Unexpected paused state");
       if (await cdp.evaluate("window.browserAPI.toggleSiteFiltering()") !== true) throw new Error("could not request filtering restore");
       const restoredState = await waitForSettledSite(cdp, app, new Set([state.activeHostname]), "the restored-filter reload to settle");
       if (!restoredState.protectionEnabled || restoredState.siteFilteringPaused) throw new Error("filtering restore was not confirmed");
     }
     results.push({ hostname: state.activeHostname, errorCode, outcome, pauseFixed });
   }
+  stage = "cleanup";
   const profileRemoved = cleanup();
+  stage = "report";
   const report = renderReport({ profileRemoved, revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results, observation: options.loadOnly ? "load-only" : "manual" });
   fs.mkdirSync(path.dirname(options.output), { recursive: true });
   fs.writeFileSync(options.output, report, { encoding: "utf8", flag: "wx" });
   process.stdout.write("Sanitized compatibility report written. Review it before sharing.\n");
 })().catch(() => {
-  process.stderr.write("Real-site report failed. See the manual workflow documentation and retry.\n");
+  const label = stages.has(stage) ? stage : "unknown";
+  process.stderr.write(`Real-site report failed (stage: ${label}). See the manual workflow documentation and retry.\n`);
   process.exitCode = 1;
 }).finally(cleanup);
 

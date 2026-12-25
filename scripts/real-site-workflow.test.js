@@ -37,3 +37,20 @@ test("load-only runner is covered by the public-destination proxy checks", () =>
   assert.match(runner, /--proxy-bypass-list=<-loopback>/);
   assert.match(runner, /--disable-quic/);
 });
+
+test("invalid arguments produce only a fixed failure stage", () => {
+  const result = require("node:child_process").spawnSync(process.execPath, [
+    path.join(__dirname, "windows-real-site-report.js"), "private-path.exe", "https://private.invalid/secret"
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.equal(result.stderr.trim(), "Real-site report failed (stage: args). See the manual workflow documentation and retry.");
+});
+
+test("manual interaction stays on the selected host before filter changes", () => {
+  const runner = fs.readFileSync(path.join(__dirname, "windows-real-site-report.js"), "utf8");
+  assert.match(runner, /if \(!options.loadOnly\) \{\s*process.stdout.write\("Perform one safe public interaction beyond load.*same hostname/);
+  assert.doesNotMatch(runner, /Inspect only its public homepage/);
+  assert.match(runner, /current\?\.activeHostname !== state.activeHostname[\s\S]*?if \(outcome === "breaks"\)/);
+  assert.match(runner, /options.loadOnly \? "unclear" : await choose/);
+});
