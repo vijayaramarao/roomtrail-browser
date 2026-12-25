@@ -34,7 +34,7 @@ function evidenceFile(base, name, extension) {
 }
 function validateRealSiteReport(body, revision) {
   const metadata = body.match(
-    /^# Roomtrail real-site filter compatibility report\n\n- Build revision: `([0-9a-f]{40})`\n- Windows version: `([0-9A-Za-z._ -]+)`\n- Run time \(UTC\): `([^`]+)`\n- Profile: fresh temporary Roomtrail profile, removed after the run on a best-effort basis\n- Observation: manual filters-on compatibility check\n/m
+    /^# Roomtrail real-site filter compatibility report\n\n- Build revision: `([0-9a-f]{40})`\n- Windows version: `([0-9A-Za-z._ -]+)`\n- Run time \(UTC\): `([^`]+)`\n- Profile: fresh temporary Roomtrail profile; automatic cleanup: removed\n- Observation: manual filters-on compatibility check\n/m
   );
   if (!metadata || metadata[1] !== revision) throw new Error("real-site report must be a canonical manual report for the exact revision");
   const rows = body.split("\n").filter(line => /^\| [^|]+ \| (?:none|ERR_[A-Z0-9_]+) \| (?:works|breaks|unclear) \| (?:yes|no|not-tested) \|$/.test(line));
@@ -48,7 +48,7 @@ function validateRealSiteReport(body, revision) {
   });
   let canonical;
   try {
-    canonical = realSite.renderReport({ revision, windowsVersion: metadata[2], generatedAt: metadata[3], results });
+    canonical = realSite.renderReport({ revision, windowsVersion: metadata[2], generatedAt: metadata[3], profileRemoved: true, results });
   } catch {
     throw new Error("real-site report metadata or rows are invalid");
   }
