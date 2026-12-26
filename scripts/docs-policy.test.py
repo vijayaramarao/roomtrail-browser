@@ -19,6 +19,16 @@ def section(body, heading, next_heading=None):
 
 
 class DocumentationPolicyTest(unittest.TestCase):
+    def test_renderer_crash_switch_documents_both_targets(self):
+        for name in ("PRIVACY.md", "SECURITY.md"):
+            with self.subTest(document=name):
+                text = (ROOT / name).read_text(encoding="utf-8")
+                line = next(s for s in text.splitlines() if "--roomtrail-smoke-renderer-crash" in s)
+                self.assertIn("active page renderer", line)
+                self.assertIn("toolbar renderer", line)
+                self.assertNotIn("only the active page renderer", line)
+                self.assertNotIn("does not target the toolbar renderer", line)
+
     def test_active_public_beta_commercial_policy_closes_only_its_gate(self):
         policy = text("docs/PUBLIC-BETA-COMMERCIAL-POLICY.md")
         self.assertIn("Policy state: Active", policy)
