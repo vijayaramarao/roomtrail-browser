@@ -198,13 +198,13 @@ class DocumentationPolicyTest(unittest.TestCase):
         self.assertIn("npm run report:migration", protocol)
         self.assertIn("genuine published", protocol)
 
-    def test_real_site_gate_has_bounded_current_candidate_matrix_and_stays_open(self):
+    def test_real_site_gate_has_bounded_current_candidate_matrix_and_has_reviewed_evidence(self):
         checklist = text("RELEASE-CHECKLIST.md")
         gate = next(
             line for line in checklist.splitlines()
             if "readiness-gate:public-beta/real-site-compatibility" in line
         )
-        self.assertTrue(gate.startswith("- [ ]"))
+        self.assertTrue(gate.startswith("- [x]"))
         for requirement in (
             "eight hostnames across four categories",
             "one safe interaction beyond load",
@@ -246,7 +246,12 @@ class DocumentationPolicyTest(unittest.TestCase):
             "form containing personal data",
         ):
             self.assertIn(prohibited, protocol, prohibited)
-        self.assertNotIn("- [x] <!-- readiness-gate:public-beta/real-site-compatibility", checklist)
+        self.assertTrue(gate.endswith(
+            "<!-- real-site-evidence revision=c48fc1d111af22fc4956ba634dc3e7384f0cb287 "
+            "issue-comment=https://github.com/vijayaramarao/roomtrail-browser/issues/2#issuecomment-8066205296 "
+            "packaging-run=https://github.com/vijayaramarao/roomtrail-browser/actions/runs/51783152589 "
+            "categories=4 hostnames=8 interactions=8 works=8 breaks=0 unclear=0 maintainer-review=complete -->"
+        ))
 
     def test_broad_behavior_gate_has_exact_revision_aggregate_and_stays_open(self):
         checklist = text("RELEASE-CHECKLIST.md")

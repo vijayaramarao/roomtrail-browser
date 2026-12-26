@@ -10,7 +10,7 @@ decision authority, and acceptable contributions.
 <!-- readiness-status:start -->
 > [!WARNING]
 > **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
-> **Open gates: 5 public-beta; 3 broad-release.**
+> **Open gates: 4 public-beta; 3 broad-release.**
 <!-- readiness-status:end -->
 
 Use synthetic data only. Never put credentials, browsing history, personal or

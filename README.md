@@ -14,7 +14,7 @@ record.
 <!-- readiness-status:start -->
 > [!WARNING]
 > **Readiness status: unsigned Windows testing preview; not a public beta or stable release; not suitable for sensitive use.**
-> **Open gates: 5 public-beta; 3 broad-release.**
+> **Open gates: 4 public-beta; 3 broad-release.**
 <!-- readiness-status:end -->
 > Roomtrail is early, experimental software and has not received a broad
 > independent security review. Use only a disposable test environment and dummy data.
