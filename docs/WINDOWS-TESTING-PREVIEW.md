@@ -59,3 +59,12 @@ not Discord or a public issue.
 Uninstalling Roomtrail keeps its profile and downloads by default. Manually
 deleting the Roomtrail user-data folder is permanent and should be done only
 after confirming nothing in it is needed.
+
+## Partial Windows QA — 2026-12-26
+
+Candidate `c48fc1d111af22fc4956ba634dc3e7384f0cb287` ([Windows package job](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/51783152589/job/160087054944)). No release gates changed.
+
+- A human tester using Narrator passed 8/8 sampled accessibility checks. This is not certification.
+- Data flow: 5/9 categories recorded as passing — search, filtering, workspace restoration, downloads and permissions (packaged denial matrix).
+- Clearing and custom-profile retention passed, but default-profile retention remains unverified. Source review covered the update path and third-party disclosures; both await sign-off.
+- Diagnostics and crash privacy remain open. Smoke findings are bounded: Windows reporting is unknown, and native main-process crashes and resource exhaustion were not tested.
