@@ -8,6 +8,7 @@ const readline = require("node:readline/promises");
 const { spawn, execFileSync } = require("node:child_process");
 const { removeTemporaryProfile, isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
 const { listenPublicNetworkProxy } = require("./public-network-proxy");
+const { findToolbarTarget } = require("./windows-toolbar-target");
 
 function usage() {
   return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> [--load-only] <public-hostname> [public-hostname ...]";
@@ -146,7 +147,7 @@ let publicNetworkProxy;
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail") || null;
+    return findToolbarTarget(await response.json());
   }, "Roomtrail", app);
   cdp = await connect(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "Roomtrail controls", app);
