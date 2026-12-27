@@ -7,6 +7,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
+const { findToolbarTarget } = require("./windows-toolbar-target");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
@@ -148,7 +149,7 @@ function assertDiagnosticsSanitized() {
   const target = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail") || null;
+    return findToolbarTarget(await response.json());
   }, "Roomtrail toolbar");
   cdp = await connect(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "toolbar API");

@@ -6,6 +6,7 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawn } = require("node:child_process");
+const { findToolbarTarget } = require("./windows-toolbar-target");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
@@ -108,7 +109,7 @@ async function runScenario(action, behavior) {
     const toolbarTarget = await waitFor(async () => {
       const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
       if (!response?.ok) return null;
-      return (await response.json()).find(item => item.type === "page" && item.title === "Roomtrail") || null;
+      return findToolbarTarget(await response.json());
     }, "the Roomtrail toolbar", child);
     toolbar = await cdpFor(toolbarTarget);
     await waitFor(async () => await toolbar.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", child);

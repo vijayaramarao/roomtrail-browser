@@ -6,6 +6,7 @@ const net = require("node:net");
 const path = require("node:path");
 const os = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
+const { findToolbarTarget, isToolbarTarget } = require("./windows-toolbar-target");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
@@ -657,7 +658,7 @@ async function stopApp(child) {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
     const targets = await response.json();
-    return targets.find(item => item.type === "page" && item.title === "Roomtrail") || null;
+    return findToolbarTarget(targets);
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
@@ -996,7 +997,7 @@ async function stopApp(child) {
   const restartedTarget = await waitFor(async () => {
     const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`).catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html") || null;
+    return findToolbarTarget(await response.json());
   }, "the restarted Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(restartedTarget);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the restarted toolbar API", app);
@@ -1298,7 +1299,7 @@ async function stopApp(child) {
   const mainExitRecoveryTarget = await waitFor(async () => {
     const response = await fetch("http://127.0.0.1:" + debugPort + "/json/list").catch(() => null);
     if (!response?.ok) return null;
-    return (await response.json()).find(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html") || null;
+    return findToolbarTarget(await response.json());
   }, "the toolbar after the smoke-only main-process relaunch", app, 25000);
   cdp = await cdpFor(mainExitRecoveryTarget);
   await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API after the main-process relaunch", app);
@@ -1326,7 +1327,7 @@ async function stopApp(child) {
   cdp = await waitFor(async () => {
     const response = await fetch("http://127.0.0.1:" + debugPort + "/json/list").catch(() => null);
     if (!response?.ok) return null;
-    const recoveredTarget = (await response.json()).find(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html");
+    const recoveredTarget = findToolbarTarget(await response.json());
     if (!recoveredTarget) return null;
     const candidate = await cdpFor(recoveredTarget).catch(() => null);
     if (!candidate) return null;
@@ -1349,7 +1350,7 @@ async function stopApp(child) {
   while (Date.now() < repeatedToolbarDeadline && !repeatedToolbarRecoveryObserved) {
     const response = await fetch("http://127.0.0.1:" + debugPort + "/json/list").catch(() => null);
     if (response?.ok) {
-      const targets = (await response.json()).filter(item => item.type === "page" && item.url === "roomtrail://toolbar/index.html");
+      const targets = (await response.json()).filter(isToolbarTarget);
       for (const toolbarTarget of targets) {
         const candidate = await cdpFor(toolbarTarget).catch(() => null);
         if (!candidate) continue;

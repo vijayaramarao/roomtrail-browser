@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
+const { findToolbarTarget } = require("./windows-toolbar-target");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
@@ -100,7 +101,7 @@ const diagnostics = [];
   for (const stream of [app.stdout, app.stderr]) stream.on("data", chunk => diagnostics.push(chunk.toString()));
 
   const toolbarTarget = await waitFor(async () =>
-    (await targetList(debugPort)).find(item => item.type === "page" && item.title === "Roomtrail"),
+    findToolbarTarget(await targetList(debugPort)),
   "the Roomtrail toolbar", app, 25000);
   toolbar = await cdpFor(toolbarTarget);
   await waitFor(() => toolbar.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
