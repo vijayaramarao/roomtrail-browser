@@ -6,6 +6,11 @@ provider, and it does not authorize a release or close the package-signing or
 support/update-authority gates. The current testing-preview path remains
 unsigned.
 
+The package author sets the public company label (Roomtrail.org). The explicit
+build copyright preserves attribution to Vijaya Ramarao Bandla and contributors.
+Neither field establishes the Authenticode signer. Use the independently
+approved legal certificate subject for verification, not the project domain.
+
 ## Mechanism and boundaries
 
 Use electron-builder's maintained Windows signing integration to apply a
