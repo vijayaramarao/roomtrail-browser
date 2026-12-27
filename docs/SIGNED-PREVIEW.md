@@ -43,3 +43,11 @@ authorizing a separate operator to create a draft. Re-download all four draft
 assets, run `python scripts/verify-candidate.py candidate --signed`, verify
 attestations and repeat installer verification. Publication requires another
 owner decision. Never replace tagged bytes or use a mutable latest link.
+
+The dry run checks exactly four nonempty regular files in release/public.
+SHA256SUMS.txt must list the installer, sources ZIP and notes exactly once
+with matching SHA-256 digests. The shared verifier also checks the generated
+notes heading, revision, signed warning, installer/source pairing and runtime
+inventory against the checkout. Checksums show consistency, not provenance.
+Windows package CI uses synthetic files to test rejection and command output;
+it does not sign, upload or establish release readiness.

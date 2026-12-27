@@ -35,6 +35,9 @@ runs:
     - name: Test manual signed release gates
       shell: pwsh
       run: ./scripts/windows-release.test.ps1
+    - name: Test signed draft preflight with synthetic assets
+      shell: pwsh
+      run: python scripts/verify-candidate.test.py
     - name: Check runtime SBOM validation
       shell: pwsh
       run: python scripts/runtime_sbom.test.py
