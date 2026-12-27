@@ -65,6 +65,15 @@ test("rejects arbitrary outcomes, metadata, marker states, and incomplete saniti
   assert.throws(() => validateEvidence(marker), /invalid marker outcome/);
   assert.throws(() => validateEvidence(evidence({ sanitizationReviewCompleted: false })), /must be true/);
 });
+test("keeps controlled exit and native main-process crash as separate evidence", () => {
+  const smoke = fs.readFileSync(path.join(__dirname, "windows-smoke.js"), "utf8");
+  const review = fs.readFileSync(path.join(__dirname, "..", "docs", "WINDOWS-CRASH-LOG-PRIVACY-REVIEW.md"), "utf8");
+  assert.match(smoke, /smokeExitMain\(\)/);
+  assert.match(smoke, /command\("Browser\.crash"\)/);
+  assert.match(review, /process\.exit\(86\).*controlled-exit evidence only/);
+  assert.match(review, /There is intentionally no OOM command/);
+});
+
 test("JSON Schema stays closed and aligned with validator outcomes", () => {
   const schema = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "crash-log-evidence.schema.json"), "utf8"));
   assert.equal(schema.additionalProperties, false);

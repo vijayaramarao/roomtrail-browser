@@ -1320,7 +1320,60 @@ async function stopApp(child) {
   await waitFor(async () => await clearCdp.evaluate("document.getElementById('crash-smoke-secret')?.textContent").catch(() => "") === crashMarkers[0], "the sensitive fixture after the main-process relaunch", app);
   await assertToolbarSemantics(cdp);
 
-  const stateBeforeToolbarCrash = stateAfterMainExit;
+  const nativeCrashVersionResponse = await fetch("http://127.0.0.1:" + debugPort + "/json/version");
+  assert.equal(nativeCrashVersionResponse.ok, true, "the loopback debugging endpoint should expose the browser target before the native main-process crash");
+  const nativeCrashBrowserCdp = await cdpFor(await nativeCrashVersionResponse.json());
+  const nativeCrashExitPromise = new Promise(resolve => app.once("exit", (code, signal) => resolve({ code, signal })));
+  const nativeCrashCommand = nativeCrashBrowserCdp.command("Browser.crash").then(
+    () => null,
+    error => error
+  );
+  const nativeCrashExit = await Promise.race([
+    nativeCrashExitPromise,
+    delay(10000).then(() => { throw new Error("Timed out waiting for the CDP-triggered native main-process crash"); })
+  ]);
+  nativeCrashBrowserCdp.close();
+  const nativeCrashCommandError = await Promise.race([
+    nativeCrashCommand,
+    delay(2000).then(() => null)
+  ]);
+  if (nativeCrashCommandError && !/Target closed|CDP WebSocket failed/i.test(String(nativeCrashCommandError))) {
+    throw nativeCrashCommandError;
+  }
+  cdp.close();
+  cdp = null;
+  clearCdp.close();
+  clearCdp = null;
+  assert.ok(nativeCrashExit.code !== 0 || nativeCrashExit.signal !== null, "the native main-process crash must not look like a successful exit");
+  assert.equal(containsCrashMarker(diagnostics.join("")), false, "captured diagnostics after the native main-process crash must not expose synthetic page markers");
+
+  debugPort = await freePort();
+  app = launchApp(debugPort);
+  const nativeCrashRecoveryTarget = await waitFor(async () => {
+    const response = await fetch("http://127.0.0.1:" + debugPort + "/json/list").catch(() => null);
+    if (!response?.ok) return null;
+    return findToolbarTarget(await response.json());
+  }, "the toolbar after the native main-process crash and relaunch", app, 25000);
+  cdp = await cdpFor(nativeCrashRecoveryTarget);
+  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API after the native main-process crash and relaunch", app);
+  const stateAfterNativeCrash = await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
+    return current?.activeUrl === crashUrl && current.tabs.every(tab => tab.loading === false) ? current : null;
+  }, "the saved active page after the native main-process crash and relaunch", app, 25000);
+  assert.equal(stateAfterNativeCrash.activeWorkspaceId, stateAfterMainExit.activeWorkspaceId, "native main-process crash recovery should preserve the active workspace");
+  assert.deepEqual(stateAfterNativeCrash.workspaces, stateAfterMainExit.workspaces, "native main-process crash recovery should preserve bounded workspace state");
+  assert.equal(stateAfterNativeCrash.tabs.length, stateAfterMainExit.tabs.length, "native main-process crash recovery should restore the saved tab count");
+  assert.equal(stateAfterNativeCrash.activeError, "", "native main-process crash recovery should restore the active page without a stale error");
+  const nativeCrashPageTarget = await waitFor(async () => {
+    const response = await fetch("http://127.0.0.1:" + debugPort + "/json/list").catch(() => null);
+    if (!response?.ok) return null;
+    return (await response.json()).find(item => item.type === "page" && item.url === crashUrl) || null;
+  }, "the active page after the native main-process crash and relaunch", app);
+  clearCdp = await cdpFor(nativeCrashPageTarget);
+  await waitFor(async () => await clearCdp.evaluate("document.getElementById('crash-smoke-secret')?.textContent").catch(() => "") === crashMarkers[0], "the sensitive fixture after the native main-process crash and relaunch", app);
+  await assertToolbarSemantics(cdp);
+
+  const stateBeforeToolbarCrash = stateAfterNativeCrash;
   assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashToolbar()"), true, "the explicitly enabled smoke action should crash the toolbar renderer");
   cdp.close();
   cdp = null;
@@ -1371,7 +1424,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; eight representative unsupported popup scheme families are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; one CDP-triggered GPU-process crash preserves browser/page state and toolbar semantics; one smoke-only fixed nonzero main-process exit omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; the first smoke-only toolbar renderer crash triggers one automatic toolbar reload while preserving browser/page state and semantics, while a second crash remains unrecovered for a bounded observation window without killing the browser or page renderer; bounded crash evidence inside the retained isolated profile is inventoried.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; eight representative unsupported popup scheme families are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; one CDP-triggered GPU-process crash preserves browser/page state and toolbar semantics; one smoke-only fixed nonzero main-process exit omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; one loopback-CDP-triggered native main-process crash omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; the first smoke-only toolbar renderer crash triggers one automatic toolbar reload while preserving browser/page state and semantics, while a second crash remains unrecovered for a bounded observation window without killing the browser or page renderer; bounded crash evidence inside the retained isolated profile is inventoried.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));

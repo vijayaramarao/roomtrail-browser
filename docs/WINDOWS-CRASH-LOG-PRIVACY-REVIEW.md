@@ -14,12 +14,108 @@ This protocol prepares one privacy-bounded manual sample for crash/log review. I
 ## Manual review sequence
 
 1. Confirm the packaged app identifies the exact 40-character revision. Record bounded Windows edition/build, architecture, and the applicable enumerated OS crash-reporting mode.
-2. Review the existing packaged localhost smoke evidence for its two page-renderer crashes, one GPU-process crash, fixed main-process exit/relaunch, two toolbar-renderer crashes, captured process diagnostics, and retained-profile inventory. Do not reinterpret those bounded checks as native-crash or OS evidence.
-3. If separately approved safe procedures exist, perform manual samples for native main-process failure, toolbar-renderer failure, GPU-process failure, repeated failures, and Windows crash reporting. Otherwise record `not-tested`. A blocked procedure is `blocker`, not `pass`.
+2. Run and review the packaged localhost smoke for its two page-renderer crashes, one GPU-process crash, fixed main-process exit/relaunch, loopback-CDP-triggered native main-process crash/relaunch, two toolbar-renderer crashes, captured process diagnostics, and retained-profile inventory. The fixed `process.exit(86)` case remains controlled-exit evidence only; only the separate `Browser.crash` case is native main-process crash evidence.
+3. If separately approved safe procedures exist, perform any additional manual samples needed for toolbar-renderer failure, GPU-process failure, repeated failures, and Windows crash reporting. Otherwise record `not-tested`. A blocked procedure is `blocker`, not `pass`.
 4. For OOM/resource exhaustion, use only pre-existing evidence from a separately reviewed safe run. Do not induce exhaustion for this protocol. In its absence record `not-tested`.
 5. Locally inventory retained candidates within the disposable profile and any Windows crash-reporting location covered by the review. Categorize without retaining identifiers: recognized, oversized for the reviewed inspection bound, excess beyond the reviewed candidate bound, or unrecognized. Set `inventoryTruncated` whenever the complete bounded inventory was not observed.
 6. Inspect content only when a separate reviewed bound permits it and only for the fixed synthetic marker. Record the two marker outcomes for process diagnostics and retained artifacts. `present` makes the overall report fail; `not-inspected` keeps it incomplete.
 7. Complete every enumerated outcome. `pass` means the sampled class stayed inside the stated privacy boundary; it does not mean no artifact exists. Set `sanitizationReviewCompleted` to `true` only after confirming the input has no prohibited data.
+
+## Exact completion rule
+
+The crash/log report is `PASS` only when all ten result fields are `pass`, both synthetic-marker outcomes are `absent`, and `inventoryTruncated` is `false`. A zero candidate count does not replace Windows crash-reporting review. A successful controlled exit does not replace the native main-process sample. Source inspection, protocol availability, or an unexecuted helper does not replace manual evidence.
+
+For the data-flow report's `diagnosticsAndCrashEvidence` category, record `pass` only after reviewing the same exact packaged revision and confirming that ordinary diagnostics, opt-in filter diagnostics, fixed navigation/crash state, the completed packaged crash smoke, known Windows crash-reporting behavior, and the crash/log evidence boundary all match `PRIVACY.md` and `SECURITY.md`. If native-main-process, resource-exhaustion, or Windows-reporting evidence required by that review is absent, retain `not-tested`. This category can pass without closing the broader crash/log release gate only when its narrower data-flow observations are complete; it cannot waive a missing observation.
+
+## Reviewed Windows Sandbox command
+
+Use a disposable Windows Sandbox with networking disabled after obtaining the reviewed source and dependency cache. From that exact source tree in PowerShell:
+
+```powershell
+npm ci --offline
+npm run check
+npm run check:privacy
+npm run dist:win
+node .\scripts\windows-smoke.js .\release\win-unpacked\Roomtrail.exe
+```
+
+Before the smoke, capture only bounded Windows reporting state and counts:
+
+```powershell
+$roomtrailReviewStart = Get-Date
+$roomtrailWerKeys = [ordered]@{
+  'user' = 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting'
+  'machine' = 'HKLM:\Software\Microsoft\Windows\Windows Error Reporting'
+  'user-policy' = 'HKCU:\Software\Policies\Microsoft\Windows\Windows Error Reporting'
+  'machine-policy' = 'HKLM:\Software\Policies\Microsoft\Windows\Windows Error Reporting'
+  'machine-local-dumps' = 'HKLM:\Software\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+}
+$roomtrailWerKeys.GetEnumerator() | ForEach-Object {
+  $roomtrailWerScope = $_.Key
+  try {
+    $roomtrailWerPresent = Test-Path -LiteralPath $_.Value -ErrorAction Stop
+    $roomtrailWerItem = if ($roomtrailWerPresent) {
+      Get-ItemProperty -LiteralPath $_.Value -ErrorAction Stop
+    } else {
+      $null
+    }
+  } catch {
+    throw "Windows reporting registry review failed for bounded scope $roomtrailWerScope"
+  }
+  [pscustomobject]@{
+    Scope = $roomtrailWerScope
+    Present = $roomtrailWerPresent
+    Disabled = if ($null -ne $roomtrailWerItem.Disabled) { [int]$roomtrailWerItem.Disabled } else { $null }
+    DontSendAdditionalData = if ($null -ne $roomtrailWerItem.DontSendAdditionalData) { [int]$roomtrailWerItem.DontSendAdditionalData } else { $null }
+    CorporateServerConfigured = -not [string]::IsNullOrEmpty([string]$roomtrailWerItem.CorporateWERServer)
+  }
+}
+$roomtrailWerRoots = @(
+  (Join-Path $env:LOCALAPPDATA 'CrashDumps'),
+  (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'),
+  (Join-Path $env:ProgramData 'Microsoft\Windows\WER')
+)
+$roomtrailWerCountsBefore = @($roomtrailWerRoots | ForEach-Object {
+  if (Test-Path -LiteralPath $_) { @(Get-ChildItem -LiteralPath $_ -File -Recurse -Force -ErrorAction Stop | Select-Object -First 10001).Count } else { 0 }
+})
+$roomtrailWerCountsBefore
+```
+
+After the smoke, repeat only the three count expressions into `$roomtrailWerCountsAfter`, then count bounded post-start events without rendering event messages:
+
+```powershell
+$roomtrailWerCountsAfter = @($roomtrailWerRoots | ForEach-Object {
+  if (Test-Path -LiteralPath $_) { @(Get-ChildItem -LiteralPath $_ -File -Recurse -Force -ErrorAction Stop | Select-Object -First 10001).Count } else { 0 }
+})
+try {
+  $roomtrailWerEventCount = @(Get-WinEvent -FilterHashtable @{
+    LogName = 'Application'
+    ProviderName = 'Application Error', 'Application Hang', 'Windows Error Reporting'
+    Id = 1000, 1001, 1002
+    StartTime = $roomtrailReviewStart
+  } -MaxEvents 201 -ErrorAction Stop).Count
+} catch {
+  if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+    $roomtrailWerEventCount = 0
+  } else {
+    throw 'Bounded Windows reporting event review failed'
+  }
+}
+[pscustomobject]@{
+  LocalCrashDumpsBefore = $roomtrailWerCountsBefore[0]
+  LocalCrashDumpsAfter = $roomtrailWerCountsAfter[0]
+  UserWerBefore = $roomtrailWerCountsBefore[1]
+  UserWerAfter = $roomtrailWerCountsAfter[1]
+  MachineWerBefore = $roomtrailWerCountsBefore[2]
+  MachineWerAfter = $roomtrailWerCountsAfter[2]
+  BoundedEventCount = [Math]::Min($roomtrailWerEventCount, 200)
+  EventInventoryTruncated = $roomtrailWerEventCount -gt 200
+}
+```
+
+Do not suppress registry, inventory, or event errors: an error makes the class `blocker`, not a missing key or zero. A file count of 10,001 is the sentinel for `inventoryTruncated`; never copy it into a schema field capped at 10,000. `EventInventoryTruncated` also keeps the Windows-reporting class incomplete. These commands output no artifact names, paths, event messages, or contents. Use the ordinary and policy registry results together to select the documented reporting-mode enum. Conflicting settings, a corporate reporting target, or a policy state not represented by an enum requires `unknown` or `blocker`; do not infer whether Microsoft received anything from local counts.
+
+The smoke uses a fresh temporary profile and localhost-only fixture, invokes one bounded native browser-process crash through the already enabled loopback debugging endpoint, relaunches the same profile, and leaves the profile for local review. Run it once; do not retry a failed native crash until the failure is understood. The command does not exercise resource exhaustion or prove Windows upload behavior. There is intentionally no OOM command in this protocol.
 
 ## Validated report
 
