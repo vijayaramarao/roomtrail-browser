@@ -17,7 +17,7 @@ Do not add a second signature format or distribute a private key through the
 repository.
 
 The signing credential must be supplied only at workflow runtime from an
-approved operator-controlled signing service or GitHub encrypted secret. Treat
+approved owner-controlled non-exportable cloud/HSM service. Never store a signing key as a GitHub encrypted secret. Treat
 any password, private key, certificate bundle, provider token, certificate
 identifier, and account metadata as a secret. Never commit them, place them in
 workflow inputs, print them, upload them as artifacts, or copy them into release
@@ -48,8 +48,7 @@ workflow or electron-builder configuration:
    release verification.
 2. Certificate authority/provider and certificate class, including applicable
    platform and provider policy.
-3. Whether signing uses non-exportable hardware/cloud custody or an exportable
-   certificate, and the approved GitHub environment/secret boundary.
+3. Confirm owner-controlled non-exportable cloud/HSM custody and the approved protected environment. Exportable keys are prohibited.
 4. The trusted RFC 3161 timestamp service and outage/retry policy.
 5. Who may approve and dispatch signed releases, required branch/environment
    protections, and how emergency revocation is handled.
@@ -118,3 +117,5 @@ Only after the decisions above are approved:
 Certificate acquisition, identity validation, provider terms/costs, secret
 custody, timestamp availability, release authorization, renewal, and revocation
 remain operator decisions. This repository preparation does not resolve them.
+
+See [offline signed-preview rehearsal](SIGNED-PREVIEW.md) for the opt-in cloud configuration and manual verification tools.

@@ -25,17 +25,13 @@ if (Test-Path $boundaryDir) {
   throw "Refusing to use the existing uninstall boundary guard at $boundaryDir."
 }
 
-$packagePath = Join-Path $PWD "package.json"
-$lockPath = Join-Path $PWD "package-lock.json"
-$originalPackage = [System.IO.File]::ReadAllText($packagePath)
-$originalLock = [System.IO.File]::ReadAllText($lockPath)
-$oldVersion = (ConvertFrom-Json $originalPackage).version
-$oldInstallerName = $installer.Name
-$installerBackup = Join-Path $env:RUNNER_TEMP $oldInstallerName
-Copy-Item -LiteralPath $installer.FullName -Destination $installerBackup -Force
-$encoding = [System.Text.UTF8Encoding]::new($false)
+$oldVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+$next = [version]$oldVersion
+$newVersion = "$($next.Major).$($next.Minor).$($next.Build + 1)"
+$upgradeDir = Join-Path $env:RUNNER_TEMP "roomtrail-upgrade-$([guid]::NewGuid())"
 
 function Invoke-Installer([string]$Path, [string[]]$Arguments) {
+  Write-Host "Running $(Split-Path -Leaf $Path)"
   $process = Start-Process -FilePath $Path -ArgumentList $Arguments -Wait -PassThru
   if ($process.ExitCode -ne 0) { throw "Installer process failed with exit code $($process.ExitCode)." }
 }
@@ -60,7 +56,7 @@ try {
   } | ConvertTo-Json -Depth 5
   Set-Content -LiteralPath (Join-Path $profileDir "workspaces.json") -Value $existingProfile -NoNewline -Encoding utf8
 
-  Invoke-Installer $installerBackup @("/S", "/D=$installDir")
+  Invoke-Installer $installer.FullName @("/S", "/D=$installDir")
   $app = Join-Path $installDir "Roomtrail.exe"
   $appArchive = Join-Path $installDir "resources\app.asar"
   if (-not (Test-Path $app)) { throw "Roomtrail.exe was not installed to the expected directory." }
@@ -70,14 +66,11 @@ try {
     throw "Expected installed version $oldVersion, found $installedVersion."
   }
 
-  & npm.cmd version patch --no-git-tag-version --ignore-scripts
-  if ($LASTEXITCODE -ne 0) { throw "Could not prepare the newer test package version." }
-  $newVersion = (Get-Content -Path $packagePath -Raw | ConvertFrom-Json).version
-  if ([version]$newVersion -le [version]$oldVersion) { throw "The test package version did not increase." }
-
-  & npm.cmd run dist:win
+  # Override packaged metadata, not the checkout or the candidate under test.
+  Write-Host "Building isolated upgrade $oldVersion -> $newVersion"
+  & npm.cmd run dist:win -- "--config.extraMetadata.version=$newVersion" "--config.directories.output=$upgradeDir"
   if ($LASTEXITCODE -ne 0) { throw "Could not build the newer NSIS upgrade package." }
-  $upgradeInstaller = Get-ChildItem -Path "release/Roomtrail-$newVersion-Setup.exe" -File
+  $upgradeInstaller = Get-Item -LiteralPath (Join-Path $upgradeDir "Roomtrail-$newVersion-Setup.exe")
   Invoke-Installer $upgradeInstaller.FullName @("/S", "/D=$installDir")
   if (-not (Test-Path $app)) { throw "Roomtrail.exe is missing after upgrading." }
   $upgradedVersion = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
@@ -113,13 +106,8 @@ try {
   Write-Output "NSIS install $oldVersion -> upgrade $newVersion -> uninstall passed; installed app files were removed and the pre-existing profile and boundary guard were retained."
 }
 finally {
-  [System.IO.File]::WriteAllText($packagePath, $originalPackage, $encoding)
-  [System.IO.File]::WriteAllText($lockPath, $originalLock, $encoding)
-  Get-ChildItem -Path "release/Roomtrail-*-Setup.exe" -File -ErrorAction SilentlyContinue | Remove-Item -Force
-  New-Item -ItemType Directory -Path "release" -Force | Out-Null
-  Copy-Item -LiteralPath $installerBackup -Destination (Join-Path $PWD "release/$oldInstallerName") -Force
+  if (Test-Path $upgradeDir) { Remove-Item -LiteralPath $upgradeDir -Recurse -Force }
   if (Test-Path $installDir) { Remove-Item -LiteralPath $installDir -Recurse -Force }
-  Remove-Item -LiteralPath $installerBackup -Force
   if ((Test-Path $profileMarker) -and (Get-Content -LiteralPath $profileMarker -Raw) -eq $profileToken) {
     Remove-Item -LiteralPath $profileDir -Recurse -Force
   }

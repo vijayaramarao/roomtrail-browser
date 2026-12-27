@@ -32,6 +32,9 @@ runs:
     - name: Check future Authenticode verification policy with synthetic metadata
       shell: pwsh
       run: ./scripts/verify-windows-authenticode.test.ps1
+    - name: Test manual signed release gates
+      shell: pwsh
+      run: ./scripts/windows-release.test.ps1
     - name: Check runtime SBOM validation
       shell: pwsh
       run: python scripts/runtime_sbom.test.py
@@ -73,6 +76,8 @@ runs:
       run: python scripts/windows-source.py
     - name: Install, upgrade, uninstall, and retain existing profile
       shell: pwsh
+      env:
+        ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.builder-cache
       run: ./scripts/windows-installer-smoke.ps1
     - name: Smoke-test packaged browser on a local fixture
       shell: pwsh

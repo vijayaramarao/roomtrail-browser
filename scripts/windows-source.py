@@ -124,11 +124,12 @@ with ZipFile(bundle, "w") as archive:
     for path in sorted(out.iterdir()):
         archive.write(path, path.name)
 notes = assets / "RELEASE-NOTES.md"
+label = "Signed" if sys.argv[1:] == ["--signed"] else "Unsigned"
 notes.write_text(
     f"# Roomtrail {version} — limited Windows x64 testing preview\n\n"
     "Project maintainer: VijayaRamarao BANDLA.\n\n"
     f"Source revision: `{revision}`. This is not a public beta or stable release and is not suitable for sensitive use. "
-    "Unsigned experimental installer; use a disposable test environment and dummy data. "
+    f"{label} experimental installer; use a disposable test environment and dummy data. "
     "There is no account, payment, automatic update path, supported release line, compatibility guarantee, security-update SLA, or independent security audit. "
     "The sources ZIP contains the app, notices, build inputs, runtime CycloneDX SBOM and component archives. "
     "See docs/WINDOWS-TESTING-PREVIEW.md in the app source for verification and the five-minute workspace test. "
