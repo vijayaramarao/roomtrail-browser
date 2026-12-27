@@ -6,7 +6,7 @@ const net = require("node:net");
 const path = require("node:path");
 const os = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
-const { findToolbarTarget, isToolbarTarget } = require("./windows-toolbar-target");
+const { findToolbarTarget, isToolbarTarget, TOOLBAR_READY } = require("./windows-toolbar-target");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
@@ -661,7 +661,7 @@ async function stopApp(child) {
     return findToolbarTarget(targets);
   }, "the Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(target);
-  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API", app);
+  await waitFor(async () => await cdp.evaluate(TOOLBAR_READY).catch(() => false), "the rendered toolbar", app);
   await assertToolbarCsp(cdp);
   await assertToolbarSemantics(cdp);
 
@@ -1002,7 +1002,7 @@ async function stopApp(child) {
     return findToolbarTarget(await response.json());
   }, "the restarted Roomtrail toolbar", app, 25000);
   cdp = await cdpFor(restartedTarget);
-  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the restarted toolbar API", app);
+  await waitFor(async () => await cdp.evaluate(TOOLBAR_READY).catch(() => false), "the rendered restarted toolbar", app);
   const restartedState = await waitFor(async () => {
     const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
     return current?.activeUrl === expectedSavedAddress ? current : null;
@@ -1304,7 +1304,7 @@ async function stopApp(child) {
     return findToolbarTarget(await response.json());
   }, "the toolbar after the smoke-only main-process relaunch", app, 25000);
   cdp = await cdpFor(mainExitRecoveryTarget);
-  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API after the main-process relaunch", app);
+  await waitFor(async () => await cdp.evaluate(TOOLBAR_READY).catch(() => false), "the rendered toolbar after the main-process relaunch", app);
   const stateAfterMainExit = await waitFor(async () => {
     const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
     return current?.activeUrl === crashUrl && current.tabs.every(tab => tab.loading === false) ? current : null;
@@ -1357,7 +1357,7 @@ async function stopApp(child) {
     return findToolbarTarget(await response.json());
   }, "the toolbar after the native main-process crash and relaunch", app, 25000);
   cdp = await cdpFor(nativeCrashRecoveryTarget);
-  await waitFor(async () => await cdp.evaluate("Boolean(window.browserAPI)").catch(() => false), "the toolbar API after the native main-process crash and relaunch", app);
+  await waitFor(async () => await cdp.evaluate(TOOLBAR_READY).catch(() => false), "the rendered toolbar after the native main-process crash and relaunch", app);
   const stateAfterNativeCrash = await waitFor(async () => {
     const current = await cdp.evaluate("window.browserAPI.state()").catch(() => null);
     return current?.activeUrl === crashUrl && current.tabs.every(tab => tab.loading === false) ? current : null;
@@ -1386,7 +1386,7 @@ async function stopApp(child) {
     if (!recoveredTarget) return null;
     const candidate = await cdpFor(recoveredTarget).catch(() => null);
     if (!candidate) return null;
-    if (await candidate.evaluate("Boolean(window.browserAPI)").catch(() => false)) return candidate;
+    if (await candidate.evaluate(TOOLBAR_READY).catch(() => false)) return candidate;
     candidate.close();
     return null;
   }, "the automatically recovered Roomtrail toolbar", app, 25000);
