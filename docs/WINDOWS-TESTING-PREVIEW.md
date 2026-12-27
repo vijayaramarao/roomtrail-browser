@@ -5,6 +5,10 @@ Roomtrail may publish a free, unsigned Windows x64 testing preview through its
 It is experimental evaluation software, not a public beta or stable release,
 and is not suitable for sensitive use.
 
+Roomtrail.org is the project publisher shown in About Roomtrail and package
+metadata. That label does not verify the installer. Windows may show
+“Unknown publisher” for this unsigned preview.
+
 ## Before installing
 
 - Download only from the project's GitHub Releases page and confirm the release is marked as a prerelease.

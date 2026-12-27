@@ -379,6 +379,7 @@ class BrowserApp {
 <body>
   <main>
     <h1>About Roomtrail</h1>
+    <p>Project publisher: Roomtrail.org</p>
     <p>${escape(copyright)} Individual contributors retain copyright in their own original contributions.</p>
     <p>Roomtrail is free software licensed under GNU GPL version 3 or (at your option) any later version. You may convey and modify it under those terms. The software is provided without warranty to the extent permitted by law.</p>
     <p>This build has no app analytics, account, or sync service; websites and search providers still receive ordinary connection information.</p>

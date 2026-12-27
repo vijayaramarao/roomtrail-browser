@@ -28,6 +28,7 @@
   "build": {
     "appId": "org.roomtrail.browser",
     "productName": "Roomtrail",
+    "copyright": "Copyright © 2026 Vijaya Ramarao Bandla and contributors to Roomtrail.",
     "asar": true,
     "directories": {
       "output": "release"
@@ -74,5 +75,7 @@
   "dependencies": {
     "@ghostery/adblocker-electron": "2.20.3"
   },
-  "author": "Vijaya Ramarao Bandla"
+  "homepage": "https://roomtrail.org/",
+  "author": "Roomtrail.org",
+  "contributors": ["Vijaya Ramarao Bandla"]
 }

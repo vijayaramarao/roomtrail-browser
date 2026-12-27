@@ -676,6 +676,8 @@ async function stopApp(child) {
     const text = await legalCdp.evaluate("document.body.textContent").catch(() => "");
     return text.includes("About Roomtrail") ? text : null;
   }, "legal notice content", app);
+  assert.ok(legalText.includes("Project publisher: Roomtrail.org"));
+  assert.ok(legalText.includes("Copyright © 2026 Vijaya Ramarao Bandla and contributors."));
   const projectRoot = path.resolve(__dirname, "..");
   const normalizedLegalText = legalText.replace(/\r\n/g, "\n");
   for (const relativePath of ["LICENSE", "THIRD_PARTY_NOTICES.md", "DEPENDENCY_ATTRIBUTIONS.md", "PRIVACY.md", "licenses/NSIS-LICENSES.wiki"]) {
