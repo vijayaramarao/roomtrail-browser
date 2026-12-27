@@ -83,3 +83,17 @@ test("JSON Schema stays closed and aligned with validator outcomes", () => {
   assert.deepEqual(schema.$defs.markerOutcome.enum, ["absent", "present", "not-inspected"]);
   assert.equal(schema.properties.sanitizationReviewCompleted.const, true);
 });
+
+test("resource exhaustion stays independent of passing crash checks and empty inventories", () => {
+  const value = evidence();
+  value.artifactInventory.recognizedCount = 0;
+  for (const [result, overall] of [["not-tested", "INCOMPLETE"], ["blocker", "BLOCKER"], ["fail", "FAIL"]]) {
+    value.results.resourceExhaustion = result;
+    const report = renderReport(value);
+    assert.ok(report.includes(`| OOM/resource-exhaustion behavior | ${result.toUpperCase()} |`));
+    assert.ok(report.includes(`Overall: **${overall}**`));
+  }
+  value.results.resourceExhaustion = "not-tested";
+  value.syntheticMarkerHandling.processDiagnostics = "present";
+  assert.equal(overallOutcome(validateEvidence(value)), "FAIL");
+});
