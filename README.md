@@ -1,17 +1,23 @@
-# Roomtrail
+<h1 align="center">Roomtrail</h1>
 
-Roomtrail is an open-source experiment toward a simpler, privacy-first desktop
-browser, with workspaces as a possible differentiator.
+<p align="center">
+  <strong>An open-source desktop browser with a workspace for each project.</strong><br>
+  Keep tabs, site data and filtering choices separate as you switch tasks.
+</p>
 
-**Project publisher:** Roomtrail.org
+<p align="center">
+  <a href="docs/WINDOWS-TESTING-PREVIEW.md"><img alt="Windows: unsigned preview" src="https://img.shields.io/badge/Windows-unsigned_preview-995511"></a>
+  <a href="PRIVACY.md"><img alt="Privacy: no app telemetry" src="https://img.shields.io/badge/Privacy-no_app_telemetry-08766D"></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3.0-or-later" src="https://img.shields.io/badge/Licence-GPL--3.0--or--later-405D87"></a>
+</p>
 
-**Official project and news website:** [roomtrail.org](https://roomtrail.org/)
-
-Website news and status summaries are informational. This GitHub repository
-remains the canonical location for source code, issues, release downloads,
-checksums and provenance, and vulnerability reporting;
-[RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) remains the canonical readiness
-record.
+<p align="center">
+  <a href="https://roomtrail.org/">Roomtrail.org</a> ·
+  <a href="#try-the-windows-preview">Try the preview</a> ·
+  <a href="#run-from-source">Run from source</a> ·
+  <a href="#contribute-and-get-help">Contribute</a> ·
+  <a href="docs/README.md">Documentation</a>
+</p>
 
 <!-- readiness-status:start -->
 > [!WARNING]
@@ -25,18 +31,60 @@ Release maturity and the canonical gate state are tracked in
 [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md). A testing preview does not close
 any gate.
 
-Project maintainer: VijayaRamarao BANDLA.
+## Inside a workspace
 
-## Start here
+Imagine testing the same site in two workspaces, **Research** and **Site test**.
+If a page breaks in Site test, you can pause filtering for that hostname
+without changing the filtering rules in Research. The two workspaces also
+keep separate cookies and site storage.
 
-- **Evaluate on Windows:** [Windows testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md)
-- **Build or contribute:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Understand project scope and decisions:** [PROJECT-CHARTER.md](PROJECT-CHARTER.md)
-- **Report a vulnerability privately:** [SECURITY.md](SECURITY.md)
-- **Understand local data and network requests:** [PRIVACY.md](PRIVACY.md)
-- **Review release maturity:** [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)
-- **Review experimental security research:** [Exploratory security roadmap](docs/EXPLORATORY-SECURITY-ROADMAP.md)
-- **Find test and evidence protocols:** [Documentation index](docs/README.md)
+| Feature | How it works |
+| --- | --- |
+| Workspaces | Name up to eight persistent workspaces in the toolbar. Each uses a separate Chromium storage partition, not a hardened security boundary. |
+| Tabs | A visible loading indicator respects reduced motion. Accessible tab names and busy states signal when a page is loading. |
+| Tab restoration | Opt in per workspace. Roomtrail saves a limited set of HTTP(S) addresses without credentials, query strings or fragments. Restoration is off by default. |
+| Local filtering | Bundled EasyList and EasyPrivacy rules run locally. They can miss trackers or break sites. |
+| Permissions and downloads | Website permissions are denied by default. Roomtrail asks where to save each download before writing it. |
+
+### Privacy and limits
+
+New tabs open locally. Address-bar searches go directly to DuckDuckGo. Roomtrail
+has no app analytics, telemetry, account, or sync service in the current build.
+It does not provide anonymity, a hardened workspace security boundary, a signed
+installer, automatic updates, or a supported stable release line.
+
+Top-level navigation and popups are restricted to HTTP(S) and the local
+blank tab. These restrictions do not protect you from arbitrary websites.
+
+**Uninstalling keeps your data by default.** Workspace data, profiles and
+downloads remain on disk. Delete the profile manually to remove retained
+browser data.
+
+Exact data-flow, retention, filtering, crash-diagnostic, and network-request
+details live in [PRIVACY.md](PRIVACY.md). Security boundaries and limitations
+live in [SECURITY.md](SECURITY.md). Focused automated and manual coverage is
+recorded in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md); passing those checks
+does not establish broad compatibility, accessibility, privacy, or security.
+
+## Try the Windows preview
+
+Official testing-preview assets, when available, are on the free
+[Releases page](https://github.com/vijayaramarao/roomtrail-browser/releases).
+CI artifacts are temporary development builds, not official downloads. Follow
+the [testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md) to verify checksums
+and provenance, and expect an unsigned-installer warning.
+
+### Five-minute evaluation
+
+1. Create **Research** and **Site test** using the inline workspace name field.
+2. Open `example.com` in both workspaces.
+3. In **Site test**, pause filtering for `example.com`.
+4. Switch to **Research** and confirm filtering is still enabled for that site.
+
+Report the build revision, Windows version, steps, expected result, and actual
+result in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues).
+Do not post full personal URLs, page contents, browsing history, credentials,
+profiles, crash dumps, private screenshots, or client information.
 
 ## Run from source
 
@@ -52,52 +100,6 @@ Project maintainer: VijayaRamarao BANDLA.
 npm ci
 npm start
 ```
-
-New tabs open locally. Address-bar searches go directly to DuckDuckGo. Roomtrail
-has no app analytics, telemetry, account, or sync service in the current build.
-It does not provide anonymity, a hardened workspace security boundary, a signed
-installer, automatic updates, or a supported stable release line.
-
-### Five-minute evaluation
-
-1. Create two workspaces.
-2. Open `example.com` in each.
-3. Pause filtering in one workspace only.
-4. Switch back and confirm filtering remains enabled in the other workspace.
-
-Report the build revision, Windows version, steps, expected result, and actual
-result in [GitHub Issues](https://github.com/vijayaramarao/roomtrail-browser/issues).
-Do not post full personal URLs, page contents, browsing history, credentials,
-profiles, crash dumps, private screenshots, or client information.
-
-## What the current build does
-
-- Provides tabs with a visible, reduced-motion-aware loading state and up to eight persistent workspaces with separate Chromium storage partitions. New workspaces are named in an inline toolbar field. Workspace partitions are not a hardened security boundary.
-- Denies website permissions by default and asks for a save location before a
-  download is written.
-- Offers optional per-workspace tab restoration, off by default. Saved HTTP(S)
-  addresses are bounded and stripped of credentials, query strings, and fragments.
-- Applies bundled EasyList and EasyPrivacy rules locally. Filtering is best-effort,
-  can miss trackers or break sites, and can be paused per hostname and workspace.
-- Restricts top-level page navigation and popups to the documented HTTP(S) and
-  local blank-tab boundaries; this is not protection from arbitrary websites.
-- Keeps workspace/profile data and downloads after uninstall by default. Manual
-  profile deletion is required to remove retained local browser data.
-
-Exact data-flow, retention, filtering, crash-diagnostic, and network-request
-details live in [PRIVACY.md](PRIVACY.md). Security boundaries and limitations
-live in [SECURITY.md](SECURITY.md). Focused automated and manual coverage is
-recorded in [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md); passing those checks
-does not establish broad compatibility, accessibility, privacy, or security.
-
-## Exploratory security roadmap
-
-Roomtrail plans to research local, explainable warnings for browser-driven
-social engineering. The [exploratory roadmap](docs/EXPLORATORY-SECURITY-ROADMAP.md)
-defines bounded research milestones, safety limits, inert-fixture testing, and
-contributor tasks. This work is experimental and not implemented. Roomtrail does
-not currently claim to be a secure browser, detect malware or phishing, or
-provide hardened workspace isolation.
 
 ## Test and package
 
@@ -115,12 +117,6 @@ and verifies the exact PR revision with local fixtures, installer lifecycle chec
 candidate checksums, source binding, licences, and runtime SBOM evidence. It does
 not contact public websites or publish an official release.
 
-Official testing-preview assets, when available, are on the free
-[Releases page](https://github.com/vijayaramarao/roomtrail-browser/releases).
-CI artifacts are temporary development builds, not official downloads. Follow
-the [testing preview guide](docs/WINDOWS-TESTING-PREVIEW.md) to verify checksums
-and provenance, and expect an unsigned-installer warning.
-
 ## Contribute and get help
 
 Focused bug fixes, documentation improvements, usability feedback, accessibility
@@ -134,6 +130,18 @@ expectations, and the canonical protocol index.
 - Use [GitHub private vulnerability reporting](https://github.com/vijayaramarao/roomtrail-browser/security/advisories/new)
   for vulnerabilities—never Discord or a public issue.
 
+For test protocols and evidence requirements, see the [documentation index](docs/README.md).
+The [project charter](PROJECT-CHARTER.md) explains project scope and decisions.
+
+## Community contributions
+
+Thank you to [Syamkumar Vasa (`@syamkumar-2111`)](https://github.com/syamkumar-2111) for contributing two shipped usability and accessibility improvements:
+
+- **Accessible tab-loading feedback** — [PR #86](https://github.com/vijayaramarao/roomtrail-browser/pull/86) added a visible loading indicator, `aria-busy` state, accessible loading names, and reduced-motion support.
+- **Inline workspace naming** — [PR #88](https://github.com/vijayaramarao/roomtrail-browser/pull/88) fixed the non-working Add workspace control by replacing unsupported `window.prompt()` behavior with a keyboard-accessible inline naming field.
+
+Both pull requests were merged after their exact-head Windows CI checks passed. These focused improvements do not change Roomtrail’s release status or establish broad accessibility conformance.
+
 ## Project direction
 
 The goal is a calm, privacy-respecting browser that is free to use and
@@ -146,18 +154,29 @@ separately approved seller/support/refund model and applicable legal, privacy,
 tax, and consumer review.
 Security updates remain the priority; no “lifetime updates” promise is made.
 
-## Community contributions
+### Exploratory security roadmap
 
-Roomtrail welcomes focused contributions that follow the [project charter](PROJECT-CHARTER.md), preserve its privacy and security boundaries, and include proportionate testing.
+Roomtrail plans to research local, explainable warnings for browser-driven
+social engineering. The [exploratory roadmap](docs/EXPLORATORY-SECURITY-ROADMAP.md)
+defines bounded research milestones, safety limits, inert-fixture testing, and
+contributor tasks. This work is experimental and not implemented. Roomtrail does
+not currently claim to be a secure browser, detect malware or phishing, or
+provide hardened workspace isolation.
 
-Thank you to [Syamkumar Vasa (`@syamkumar-2111`)](https://github.com/syamkumar-2111) for contributing two shipped usability and accessibility improvements:
+## Project information
 
-- **Accessible tab-loading feedback** — [PR #86](https://github.com/vijayaramarao/roomtrail-browser/pull/86) added a visible loading indicator, `aria-busy` state, accessible loading names, and reduced-motion support.
-- **Inline workspace naming** — [PR #88](https://github.com/vijayaramarao/roomtrail-browser/pull/88) fixed the non-working Add workspace control by replacing unsupported `window.prompt()` behavior with a keyboard-accessible inline naming field.
+**Project publisher:** Roomtrail.org
 
-Both pull requests were merged after their exact-head Windows CI checks passed. These focused improvements do not change Roomtrail’s release status or establish broad accessibility conformance.
+**Project maintainer:** VijayaRamarao BANDLA.
 
-Interested contributors can start with the [contribution guide](CONTRIBUTING.md), [project charter](PROJECT-CHARTER.md), and [open issues](https://github.com/vijayaramarao/roomtrail-browser/issues).
+**Official project and news website:** [roomtrail.org](https://roomtrail.org/)
+
+Website news and status summaries are informational. This GitHub repository
+remains the canonical location for source code, issues, release downloads,
+checksums and provenance, and vulnerability reporting;
+[RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md) remains the canonical readiness
+record.
+
 ## Licence and attribution
 
 Roomtrail is licensed under [GPL-3.0-or-later](LICENSE). Copyright and third-party
