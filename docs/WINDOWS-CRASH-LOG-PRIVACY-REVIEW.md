@@ -21,6 +21,12 @@ This protocol prepares one privacy-bounded manual sample for crash/log review. I
 6. Inspect content only when a separate reviewed bound permits it and only for the fixed synthetic marker. Record the two marker outcomes for process diagnostics and retained artifacts. `present` makes the overall report fail; `not-inspected` keeps it incomplete.
 7. Complete every enumerated outcome. `pass` means the sampled class stayed inside the stated privacy boundary; it does not mean no artifact exists. Set `sanitizationReviewCompleted` to `true` only after confirming the input has no prohibited data.
 
+## Resource exhaustion: existing evidence only
+
+1. Select at most one pre-existing, separately safety-reviewed, synthetic-only sample from the exact packaged revision and matching Windows configuration. Do not induce or replay exhaustion. Require evidence identifying the affected Roomtrail process and attributing its failure to resource exhaustion. A generic termination, controlled exit, `Browser.crash` or simulated error is not attribution. Without a qualifying sample, set `results.resourceExhaustion` to `not-tested` and stop this step.
+2. Within the original observation window, compare recorded UI/state and recovery or termination behavior against the fixed crash-state boundary. Check diagnostic and retained-artifact marker outcomes, bounded profile inventory and Windows reporting observations from the same event. Do not reopen dumps, expand inspection bounds or copy raw evidence. Use `not-inspected` for unchecked marker surfaces and preserve inventory truncation.
+3. Record `fail` for a privacy violation, including a marker on either surface. Otherwise use `blocker` if access or safety prevents review of a qualifying sample, or `not-tested` for incomplete observations. Use `pass` only for a fully reviewed sample within the privacy boundary, with both markers absent, complete bounded inventory and known reporting behavior. Never overwrite an earlier failure. This result covers only the observed event, not general OOM resilience.
+
 ## Exact completion rule
 
 The crash/log report is `PASS` only when all ten result fields are `pass`, both synthetic-marker outcomes are `absent`, and `inventoryTruncated` is `false`. A zero candidate count does not replace Windows crash-reporting review. A successful controlled exit does not replace the native main-process sample. Source inspection, protocol availability, or an unexecuted helper does not replace manual evidence.
