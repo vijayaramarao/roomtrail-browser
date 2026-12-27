@@ -30,7 +30,7 @@ required_notes = {
     "limited Windows x64 testing preview",
     "not a public beta or stable release",
     "not suitable for sensitive use",
-    "Unsigned experimental installer",
+    "Signed experimental installer" if sys.argv[2:] == ["--signed"] else "Unsigned experimental installer",
     "no account, payment, automatic update path",
     "Discord",
     "GitHub Issues",
