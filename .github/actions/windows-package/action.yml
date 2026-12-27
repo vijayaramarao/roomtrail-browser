@@ -52,9 +52,19 @@ runs:
     - name: Audit shipped runtime dependency closure
       shell: pwsh
       run: npm run audit:runtime
-    - name: Check source syntax
-      shell: pwsh
-      run: npm run check
+    - name: Check source syntax and Node tests
+      shell: bash
+      run: |
+        log=$(mktemp)
+        trap 'rm -f "$log"' EXIT
+        if npm run check >"$log"; then
+          # Keep both TAP summaries without logging every passing assertion.
+          sed -n '/^# \(tests\|pass\|fail\|cancelled\|skipped\|todo\|duration_ms\) /p' "$log"
+        else
+          status=$?
+          cat "$log"
+          exit "$status"
+        fi
     - name: Check privacy behavior
       shell: pwsh
       run: npm run check:privacy
