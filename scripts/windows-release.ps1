@@ -42,3 +42,21 @@ function Confirm-RoomtrailUpdate {
   & "$PSScriptRoot/verify-windows-authenticode.ps1" -Path $file.FullName -ExpectedSubject $approval.publisher -ExpectedTimestampSubject $approval.timestamp
   Write-Output "Verified testing-preview $($approval.version); no installer launched."
 }
+
+# Print only after verifying the exact files named in the proposal.
+function Show-RoomtrailDraft([string]$Version, [string]$Revision) {
+  Assert-RoomtrailVersion $Version
+  $root = 'release/public'
+  $setup = "Roomtrail-$Version-Setup.exe"
+  $tag = "testing-preview-v$Version"
+  python "$PSScriptRoot/verify-candidate.py" $root --signed
+  if ($LASTEXITCODE -ne 0) { throw 'Invalid signed candidate.' }
+  $repo = 'vijayaramarao/roomtrail-browser'
+  $assets = @($setup, "Roomtrail-$version-sources.zip", 'RELEASE-NOTES.md', 'SHA256SUMS.txt')
+  Write-Output "Check protected tag $tag resolves to $revision before separate draft approval."
+  $paths = ($assets | ForEach-Object { "$root/$_" }) -join ' '
+  Write-Output "gh release create $tag --repo $repo --title $tag --verify-tag --draft --prerelease --notes-file $root/RELEASE-NOTES.md $paths"
+  foreach ($asset in $assets) {
+    Write-Output "https://github.com/$repo/releases/download/$tag/$asset"
+  }
+}
