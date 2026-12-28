@@ -32,7 +32,7 @@ test("workflow is read-only and publishes only short-lived sanitized Markdown", 
 
 test("load-only runner is covered by the public-destination proxy checks", () => {
   const runner = fs.readFileSync(path.join(__dirname, "windows-real-site-report.js"), "utf8");
-  assert.match(runner, /if \(options\.loadOnly\)[\s\S]*listenPublicNetworkProxy\(\)/);
+  assert.match(runner, /if \(options\.loadOnly \|\| options\.githubReading\)[\s\S]*listenPublicNetworkProxy\(\)/);
   assert.match(runner, /--proxy-server=http:\/\/127\.0\.0\.1:/);
   assert.match(runner, /--proxy-bypass-list=<-loopback>/);
   assert.match(runner, /--disable-quic/);
