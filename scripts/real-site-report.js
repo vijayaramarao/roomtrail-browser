@@ -71,7 +71,7 @@ function matchingPublicHostname(requested, observed) {
 }
 
 function renderReport({ revision, windowsVersion, generatedAt, results, profileRemoved, observation = "manual" }) {
-  if (!new Set(["manual", "load-only"]).has(observation)) throw new Error("invalid observation mode");
+  if (!new Set(["manual", "load-only", "github-reading"]).has(observation)) throw new Error("invalid observation mode");
   const rows = results.map(result => {
     if (!OUTCOMES.has(result.outcome) || !PAUSE_RESULTS.has(result.pauseFixed)) throw new Error("invalid report result");
     return `| ${normalizePublicHostname(result.hostname)} | ${safeErrorCode(result.errorCode)} | ${result.outcome} | ${result.pauseFixed} |`;
@@ -82,13 +82,13 @@ function renderReport({ revision, windowsVersion, generatedAt, results, profileR
 - Windows version: \`${String(windowsVersion).replace(/[^0-9A-Za-z._ -]/g, "") || "not-recorded"}\`
 - Run time (UTC): \`${new Date(generatedAt).toISOString()}\`
 - Profile: fresh temporary Roomtrail profile; automatic cleanup: ${profileRemoved === true ? "removed" : profileRemoved === false ? "failed — manual removal required; run incomplete" : "not confirmed"}
-- Observation: ${observation === "manual" ? "manual filters-on compatibility check" : "automated filters-on load only; visual compatibility was not assessed"}
+- Observation: ${observation === "github-reading" ? "guided GitHub reading and Back (manual, filters on)" : observation === "manual" ? "manual filters-on compatibility check" : "automated filters-on load only; visual compatibility was not assessed"}
 
 | Public hostname | Load error | Filters-on result | Pausing filters fixed breakage |
 | --- | --- | --- | --- |
 ${rows}
 
-${observation === "manual" ? "Results are manual observations of the selected public homepages. `works` means the tester's chosen key content or action worked; it is not a comprehensive compatibility or privacy result." : "The hosted runner confirmed only that the packaged app settled on the selected public hostname (or its validated www variant) with filters on. The `unclear` result is deliberate: no person assessed page content or behavior, and pausing filters was not attempted."} Counts of blocked requests are intentionally not reported because a request count alone does not identify trackers or explain site breakage.
+${observation === "github-reading" ? "Success requires human confirmation at each checkpoint. No pause test or matrix assessment." : observation === "manual" ? "Results are manual observations of the selected public homepages. `works` means the tester's chosen key content or action worked; it is not a comprehensive compatibility or privacy result." : "The hosted runner confirmed only that the packaged app settled on the selected public hostname (or its validated www variant) with filters on. The `unclear` result is deliberate: no person assessed page content or behavior, and pausing filters was not attempted."} Counts of blocked requests are intentionally not reported because a request count alone does not identify trackers or explain site breakage.
 
 This report contains no full URLs, query strings, credentials, page titles/content, request hosts, free-form notes, or browsing history. Website requests still went directly to each site and its dependencies during the test.
 `;
@@ -104,4 +104,29 @@ function removeTemporaryProfile(directory, remove = require("node:fs").rmSync) {
   }
 }
 
-module.exports = { removeTemporaryProfile, isPublicAddress, matchingPublicHostname, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode };
+const repository = "https://github.com/vijayaramarao/roomtrail-browser";
+
+async function readRepository(initial, choose, getState) {
+  const tab = initial.tabs.find(item => item.active);
+  const back = [repository, "Use Roomtrail Back. Is the file list visible again?"];
+  const steps = [
+    [repository, "Can you see the Roomtrail repository file list?"],
+    [repository + "/blob/main/README.md", "Click README.md in the file list. Is the README readable?"],
+    back,
+    [repository + "/blob/main/LICENSE", "Click LICENSE in the file list. Is the license readable?"],
+    back
+  ];
+  for (const [url, prompt] of steps) {
+    const outcome = await choose(prompt + " Wait for loading to finish before answering.");
+    const state = await getState();
+    const active = state?.tabs?.find(item => item.active);
+    if (!tab || !active || active.id !== tab.id || state.activeHostname !== "github.com" ||
+        state.protectionEnabled !== true || state.siteFilteringPaused !== false ||
+        active.loading !== false || state.activeUrlTruncated) return "unclear";
+    if (outcome !== "works") return outcome;
+    if (state.activeError !== "" || state.activeUrl !== url) return "unclear";
+  }
+  return "works";
+}
+
+module.exports = { repository, readRepository, removeTemporaryProfile, isPublicAddress, matchingPublicHostname, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode };

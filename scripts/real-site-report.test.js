@@ -71,3 +71,25 @@ test("temporary profile removal requests bounded retries and reports only the ou
   assert.doesNotMatch(report, /private-directory|\blocked\b|cleanup: removed/);
   assert.match(renderReport(input), /automatic cleanup: not confirmed/);
 });
+
+test("guided reading requires both file visits and Back returns in one protected tab", async () => {
+  const { readRepository } = require("./real-site-report");
+  const root = "https://github.com/vijayaramarao/roomtrail-browser";
+  const paths = ["", "/blob/main/README.md", "", "/blob/main/LICENSE", ""];
+  const initial = { tabs: [{ active: true, id: 1, loading: false }], activeHostname: "github.com",
+    protectionEnabled: true, siteFilteringPaused: false, activeError: "" };
+  async function run(change = {}, answer = "works") {
+    let index = 0;
+    return readRepository(initial, () => index === 1 ? answer : "works", () => ({
+      ...initial, activeUrl: root + paths[index], ...(index++ === 1 ? change : {})
+    }));
+  }
+  assert.equal(await run(), "works");
+  assert.equal(await run({}, "breaks"), "breaks");
+  assert.equal(await run({}, "unclear"), "unclear");
+  for (const change of [{ activeUrl: root }, { activeHostname: "example.org" }, { activeError: "failed" },
+    { protectionEnabled: false }, { siteFilteringPaused: true }, { tabs: [{ active: true, id: 2, loading: false }] },
+    { tabs: [{ active: true, id: 1, loading: true }] }]) {
+    assert.equal(await run(change), "unclear");
+  }
+});
