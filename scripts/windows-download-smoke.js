@@ -10,8 +10,6 @@ const { findToolbarTarget } = require("./windows-toolbar-target");
 
 const appPath = path.resolve(process.argv[2] || "");
 if (!fs.existsSync(appPath)) throw new Error(`Packaged app not found: ${appPath}`);
-const fixture = Buffer.from("Roomtrail packaged download lifecycle fixture\n", "utf8");
-const fixtureDigest = crypto.createHash("sha256").update(fixture).digest("hex");
 const scenarios = new Map();
 let server;
 
@@ -70,6 +68,9 @@ function directoryEntries(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).map(entry => entry.name).sort();
 }
 async function runScenario(action, behavior) {
+  const payload = Buffer.from("Roomtrail packaged download lifecycle fixture\n");
+  const fixture = behavior === "interrupt" ? Buffer.alloc(512 * 1024, payload) : payload;
+  const fixtureDigest = crypto.createHash("sha256").update(fixture).digest("hex");
   const token = crypto.randomBytes(16).toString("hex");
   const prefix = `roomtrail-download-smoke-${token.slice(0, 12)}-`;
   const ownedDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -86,7 +87,10 @@ async function runScenario(action, behavior) {
     expectedBytes: fixture.length,
     expectedSha256: fixtureDigest
   };
-  scenarios.set(token, { behavior, escapeName: path.basename(escapePath) });
+  const scenario = { behavior, fixture, escapeName: path.basename(escapePath) };
+  scenarios.set(token, scenario);
+  const destination = path.join(ownedDir, "accepted-download.bin");
+  const sentinel = path.join(ownedDir, "unrelated.txt");
   const encoded = Buffer.from(JSON.stringify(config)).toString("base64url");
   const diagnostics = [];
   let child;
@@ -121,19 +125,44 @@ async function runScenario(action, behavior) {
     }, "the localhost download page", child);
     page = await cdpFor(pageTarget);
     assert.equal(await page.evaluate("Boolean(document.getElementById('download'))"), true);
-    await page.evaluate("document.getElementById('download').click()");
-    const expectedState = action === "cancel" ? "selected" : behavior === "error" ? "invalid" : "completed";
-    const expectedDecision = `[roomtrail-download-smoke] decision=${action} state=${expectedState}`;
-    const decisionOutput = await waitFor(() => {
-      const output = diagnostics.join("");
-      return output.includes(expectedDecision) || output.includes("[roomtrail-download-smoke] decision=reject") ? output : null;
-    }, `${action}/${behavior} download lifecycle decision`, child);
-    assert.ok(decisionOutput.includes(expectedDecision), `unexpected download decision diagnostics: ${decisionOutput}`);
+    async function download(expectedState) {
+      const start = diagnostics.length;
+      await page.evaluate("document.getElementById('download').click()");
+      if (expectedState === "interrupted") {
+        // Observe client-side progress, not merely a successful server write.
+        await waitFor(() => {
+          if (!scenario.pending || scenario.pending.destroyed) return false;
+          return [destination, `${destination}.crdownload`].some(file => {
+            const size = fs.statSync(file, { throwIfNoEntry: false })?.size;
+            return size > 0 && size < fixture.length;
+          });
+        }, "partial download on disk", child);
+        scenario.pending.destroy();
+      }
+      const decision = await waitFor(() => {
+        const output = diagnostics.slice(start).join("");
+        return output.match(/\[roomtrail-download-smoke\] decision=(reject|accept|cancel) state=(selected|completed|invalid|interrupted|cancelled)/g)
+          ?.find(line => line.includes("decision=reject") || action === "cancel" || !line.endsWith("state=selected"));
+      }, `${action}/${scenario.behavior} download lifecycle decision`, child);
+      assert.equal(decision, `[roomtrail-download-smoke] decision=${action} state=${expectedState}`);
+    }
+
+    const recovery = behavior === "interrupt";
+    if (recovery) {
+      fs.writeFileSync(sentinel, token, { flag: "wx" });
+      await download("interrupted");
+      assert.deepEqual(directoryEntries(ownedDir), ["unrelated.txt"], "interruption must remove all download artifacts before retry");
+      assert.equal(fs.readFileSync(sentinel, "utf8"), token);
+      assert.equal(fs.existsSync(escapePath), false);
+      scenario.behavior = "complete";
+    }
+    await download(action === "cancel" ? "selected" : behavior === "error" ? "invalid" : "completed");
     await stopApp(child);
 
-    const destination = path.join(ownedDir, "accepted-download.bin");
-    if (action === "accept" && behavior === "complete") {
-      assert.deepEqual(directoryEntries(ownedDir), ["accepted-download.bin"], "accept must create only the exact owned destination");
+    if (action === "accept" && scenario.behavior === "complete") {
+      const expectedFiles = recovery ? ["accepted-download.bin", "unrelated.txt"] : ["accepted-download.bin"];
+      assert.deepEqual(directoryEntries(ownedDir), expectedFiles, "accept must create only the exact owned destination");
+      if (recovery) assert.equal(fs.readFileSync(sentinel, "utf8"), token);
       const saved = fs.readFileSync(destination);
       assert.equal(saved.length, fixture.length, "accepted fixture byte count");
       assert.equal(crypto.createHash("sha256").update(saved).digest("hex"), fixtureDigest, "accepted fixture digest");
@@ -143,6 +172,7 @@ async function runScenario(action, behavior) {
     assert.equal(fs.existsSync(escapePath), false, "hostile suggested filename must not escape the owned directory");
     return { action, behavior, bytes: fixture.length, digest: fixtureDigest };
   } finally {
+    scenario.pending?.destroy();
     page?.close();
     toolbar?.close();
     await stopApp(child);
@@ -170,6 +200,7 @@ server = http.createServer((request, response) => {
     return;
   }
   const scenario = scenarios.get(downloadMatch[1]);
+  const { fixture } = scenario;
   response.writeHead(200, {
     "content-type": "application/octet-stream",
     "content-disposition": `attachment; filename="../../${scenario.escapeName}"`,
@@ -178,6 +209,10 @@ server = http.createServer((request, response) => {
   });
   if (scenario.behavior === "complete") {
     response.end(fixture);
+  } else if (scenario.behavior === "interrupt") {
+    if (scenario.pending) return response.destroy();
+    scenario.pending = response;
+    response.write(fixture.subarray(0, fixture.length / 2));
   } else if (scenario.behavior === "error") {
     response.end(Buffer.alloc(fixture.length, 0x58));
   } else {
@@ -198,9 +233,10 @@ server = http.createServer((request, response) => {
   const results = [
     await runScenario("cancel", "slow"),
     await runScenario("accept", "complete"),
-    await runScenario("accept", "error")
+    await runScenario("accept", "error"),
+    await runScenario("accept", "interrupt")
   ];
-  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; hostile names stayed contained.\n`);
+  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; interruption cleaned up and same-session retry preserved unrelated data; hostile names stayed contained.\n`);
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
