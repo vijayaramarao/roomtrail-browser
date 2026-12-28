@@ -530,7 +530,18 @@ class BrowserApp {
           smoke = { mode: "reject", reason: "unowned-directory" };
         }
         if (smoke.mode !== "normal") {
+          // A resumable interruption can emit updated without a terminal done.
+          // Only the smoke hook abandons it; leave normal downloads untouched.
+          let finished = false;
+          if (smoke.mode === "accept") item.on("updated", (_event, state) => {
+            if (state !== "interrupted") return;
+            console.log("[roomtrail-download-smoke] updated=interrupted");
+            setImmediate(() => {
+              if (!finished && item.getState() === "interrupted") item.cancel();
+            });
+          });
           item.once("done", (_doneEvent, state) => {
+            finished = true;
             const validFixture = state === "completed" && smoke.mode === "accept"
               && verifyDownloadFixture(smoke.destination, smoke.expectedBytes, smoke.expectedSha256);
             if (!validFixture) cleanupDownloadArtifacts(smoke.destination);

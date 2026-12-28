@@ -87,7 +87,7 @@ async function runScenario(action, behavior) {
     expectedBytes: fixture.length,
     expectedSha256: fixtureDigest
   };
-  const scenario = { behavior, fixture, escapeName: path.basename(escapePath) };
+  const scenario = { behavior, fixture, retries: 0, escapeName: path.basename(escapePath) };
   scenarios.set(token, scenario);
   const destination = path.join(ownedDir, "accepted-download.bin");
   const sentinel = path.join(ownedDir, "unrelated.txt");
@@ -143,7 +143,15 @@ async function runScenario(action, behavior) {
         const output = diagnostics.slice(start).join("");
         return output.match(/\[roomtrail-download-smoke\] decision=(reject|accept|cancel) state=(selected|completed|invalid|interrupted|cancelled)/g)
           ?.find(line => line.includes("decision=reject") || action === "cancel" || !line.endsWith("state=selected"));
-      }, `${action}/${scenario.behavior} download lifecycle decision`, child);
+      }, `${action}/${scenario.behavior} download lifecycle decision`, child).catch(error => {
+        const events = diagnostics.slice(start).join("").match(/\[roomtrail-download-smoke\] [^\r\n]*/g);
+        throw new Error(`${error.message}; automatic retries=${scenario.retries}; events=${JSON.stringify(events)}`);
+      });
+      if (expectedState === "interrupted" && decision === "[roomtrail-download-smoke] decision=accept state=cancelled") {
+        assert.ok(diagnostics.slice(start).join("").includes("[roomtrail-download-smoke] updated=interrupted"),
+          "cancellation must follow an observed Electron interruption");
+        return;
+      }
       assert.equal(decision, `[roomtrail-download-smoke] decision=${action} state=${expectedState}`);
     }
 
@@ -151,6 +159,8 @@ async function runScenario(action, behavior) {
     if (recovery) {
       fs.writeFileSync(sentinel, token, { flag: "wx" });
       await download("interrupted");
+      await waitFor(() => !fs.existsSync(destination) && !fs.existsSync(`${destination}.crdownload`),
+        "interrupted download cleanup", child, 5000);
       assert.deepEqual(directoryEntries(ownedDir), ["unrelated.txt"], "interruption must remove all download artifacts before retry");
       assert.equal(fs.readFileSync(sentinel, "utf8"), token);
       assert.equal(fs.existsSync(escapePath), false);
@@ -200,6 +210,12 @@ server = http.createServer((request, response) => {
     return;
   }
   const scenario = scenarios.get(downloadMatch[1]);
+  if (scenario.behavior === "interrupt" && scenario.pending) {
+    scenario.retries++;
+    response.writeHead(403, { "cache-control": "no-store", "content-length": 0 });
+    response.end();
+    return;
+  }
   const { fixture } = scenario;
   response.writeHead(200, {
     "content-type": "application/octet-stream",
@@ -210,7 +226,6 @@ server = http.createServer((request, response) => {
   if (scenario.behavior === "complete") {
     response.end(fixture);
   } else if (scenario.behavior === "interrupt") {
-    if (scenario.pending) return response.destroy();
     scenario.pending = response;
     response.write(fixture.subarray(0, fixture.length / 2));
   } else if (scenario.behavior === "error") {
