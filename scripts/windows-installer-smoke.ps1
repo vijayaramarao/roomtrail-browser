@@ -71,12 +71,22 @@ try {
   & npm.cmd run dist:win -- "--config.extraMetadata.version=$newVersion" "--config.directories.output=$upgradeDir"
   if ($LASTEXITCODE -ne 0) { throw "Could not build the newer NSIS upgrade package." }
   $upgradeInstaller = Get-Item -LiteralPath (Join-Path $upgradeDir "Roomtrail-$newVersion-Setup.exe")
+  # Separate app-created profile beneath the guarded disposable tree; leave
+  # the pre-existing uninstall fixture untouched. Keep expectations outside it.
+  $liveProfile = Join-Path $profileDir "upgrade-smoke"
+  $snapshot = Join-Path $boundaryDir "upgrade.json"
+  & node scripts/windows-upgrade-smoke.js seed $app $liveProfile $snapshot
+  if ($LASTEXITCODE -ne 0) { throw "Installed app failed to seed upgrade state." }
+
   Invoke-Installer $upgradeInstaller.FullName @("/S", "/D=$installDir")
   if (-not (Test-Path $app)) { throw "Roomtrail.exe is missing after upgrading." }
   $upgradedVersion = (Get-Item -LiteralPath $app).VersionInfo.ProductVersion
   if (-not $upgradedVersion.StartsWith($newVersion)) {
     throw "Expected upgraded version $newVersion, found $upgradedVersion."
   }
+
+  & node scripts/windows-upgrade-smoke.js verify $app $liveProfile $snapshot
+  if ($LASTEXITCODE -ne 0) { throw "Upgraded app failed workspace retention or isolation checks." }
 
   $uninstaller = Get-ChildItem -Path $installDir -Filter "*uninstall*.exe" -File -Recurse | Select-Object -First 1
   if (-not $uninstaller) { throw "NSIS uninstaller was not found in the installed directory." }
