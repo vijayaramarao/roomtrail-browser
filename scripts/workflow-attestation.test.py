@@ -23,6 +23,20 @@ def indented_block(text, heading, indent):
 
 
 class WorkflowAttestationTests(unittest.TestCase):
+    def test_installed_profile_check_straddles_upgrade(self):
+        smoke = (ROOT / "scripts/windows-installer-smoke.ps1").read_text()
+        steps = [
+            "Invoke-Installer $installer.FullName",
+            "node scripts/windows-upgrade-smoke.js seed $app $liveProfile $snapshot",
+            "Invoke-Installer $upgradeInstaller.FullName",
+            "node scripts/windows-upgrade-smoke.js verify $app $liveProfile $snapshot",
+            "Invoke-Installer $uninstaller.FullName",
+        ]
+        positions = [smoke.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        for command in steps[1::2]:
+            self.assertIn(command + "\n  if ($LASTEXITCODE -ne 0) { throw", smoke)
+
     @classmethod
     def setUpClass(cls):
         cls.pr = PR_WORKFLOW.read_text(encoding="utf-8")
