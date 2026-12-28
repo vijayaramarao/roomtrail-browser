@@ -68,23 +68,6 @@ If no report appears, note only the fixed stage label locally: check arguments a
 
 Review the Markdown file before attaching or pasting it into issue #2. The coordination comment may map bare hostnames to the four categories, and the final review record may link build provenance, but do not add outcome fields or interaction details beyond the reporter's existing sanitized columns. Report security vulnerabilities through GitHub private vulnerability reporting instead.
 
-## Optional guided GitHub reading check (not matrix evidence)
-
-On Windows with Node 22 and a packaged build from the checked-out commit,
-run only if you agree to contact GitHub and its dependencies:
-
-```powershell
-npm run report:real-sites -- release/win-unpacked/Roomtrail.exe --revision (git rev-parse HEAD) --output github-reading.md --github-reading
-```
-
-Supply no hostname or load-only flag. In the fresh profile, use only the public
-Roomtrail repository file list: open README.md, go Back, open LICENSE, go Back.
-Answer each prompt after loading settles. Stop with `unclear` for challenges,
-login prompts or unexpected destinations. Never sign in or submit data.
-The runner checks the same tab and exact addresses at each confirmation,
-uses the public-network proxy, never pauses filters and reports one aggregate
-outcome. Review the report and cleanup status before sharing.
-
 ## Hosted one-host load evidence
 
 A maintainer may manually dispatch the **Windows real-site evidence** workflow from `main` for one reviewed commit and one bare public hostname. The required confirmation records explicit intent to contact that site and to respect its terms and rate limits. The workflow rejects another branch, a mismatched or abbreviated commit, URLs and IP literals, local/reserved names, and hostnames that resolve to private or reserved addresses. It builds and runs the packaged app with a fresh temporary profile, performs one filters-on homepage load, and does not pause filters or submit forms.
