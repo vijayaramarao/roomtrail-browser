@@ -56,7 +56,20 @@ const server = http.createServer((req, res) => {
       "cache-control": "no-store",
       "service-worker-allowed": "/"
     });
-    res.end("self.addEventListener('install', () => self.skipWaiting()); self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));");
+    res.end(`
+      self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+      self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+      self.addEventListener("fetch", event => {
+        if (new URL(event.request.url).pathname !== "/clear-worker-probe") return;
+        event.respondWith(caches.match("/clear-cache-storage-entry", { cacheName: "roomtrail-clear-smoke" })
+          .then(response => response || new Response("missing")));
+      });
+    `);
+    return;
+  }
+  if (req.url === "/clear-worker-probe") {
+    res.writeHead(200, { "cache-control": "no-store" });
+    res.end("network");
     return;
   }
   if (req.url.startsWith("/toolbar-csp")) {
@@ -209,6 +222,19 @@ async function seedServiceWorker(client, label) {
   }
 }
 
+async function assertWorkerResponse(client, expected, app) {
+  const controlled = expected !== "network";
+  if (controlled) {
+    await waitFor(() => boundedEvaluation(client, "Boolean(navigator.serviceWorker.controller)"),
+      `${expected} workspace worker to claim its page`, app);
+  }
+  const result = await boundedEvaluation(client, `(async () => ({
+    controlled: Boolean(navigator.serviceWorker.controller),
+    body: await fetch("/clear-worker-probe", { cache: "no-store" }).then(response => response.text())
+  }))()`);
+  assert.deepEqual(result, { controlled, body: expected }, "worker should serve its partition's marker or yield to localhost after clearing");
+}
+
 async function pageTargets(debugPort) {
   const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
   if (!response.ok) throw new Error(`DevTools target list returned HTTP ${response.status}`);
@@ -253,12 +279,14 @@ const clearStorageSnapshotExpression = `(async () => {
       get.onerror = () => reject(get.error);
     };
   }) : null;
-  const cache = await caches.open("roomtrail-clear-smoke");
+  const hasCache = await caches.has("roomtrail-clear-smoke");
   return {
+    hasCache,
+    hasIndexedDB,
     localStorage: localStorage.getItem("roomtrailSmoke"),
     cookie: document.cookie,
     indexedDB: indexedDBValue,
-    cacheStorage: await cache.match("/clear-cache-storage-entry").then(response => response?.text() || null)
+    cacheStorage: await caches.match("/clear-cache-storage-entry", { cacheName: "roomtrail-clear-smoke" }).then(response => response?.text() || null)
   };
 })()`;
 
@@ -963,6 +991,8 @@ async function stopApp(child) {
   clearCdp = await cdpFor(clearTarget);
   await clearCdp.evaluate(clearStorageSeedExpression("active"));
   assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    hasCache: true,
+    hasIndexedDB: true,
     localStorage: "active",
     cookie: "roomtrailSmoke=active",
     indexedDB: "active",
@@ -1002,6 +1032,8 @@ async function stopApp(child) {
   const separateCdp = await cdpFor(separateTarget);
   await separateCdp.evaluate(clearStorageSeedExpression("separate"));
   assert.deepEqual(await separateCdp.evaluate(clearStorageSnapshotExpression), {
+    hasCache: true,
+    hasIndexedDB: true,
     localStorage: "separate",
     cookie: "roomtrailSmoke=separate",
     indexedDB: "separate",
@@ -1020,6 +1052,8 @@ async function stopApp(child) {
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace before Clear space", app);
   assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    hasCache: true,
+    hasIndexedDB: true,
     localStorage: "active",
     cookie: "roomtrailSmoke=active",
     indexedDB: "active",
@@ -1037,8 +1071,22 @@ async function stopApp(child) {
   }, "selected workspace service worker to remain active immediately before Clear space", app);
   assert.equal(selectedWorkersBeforeClear[0].scope, activeServiceWorkers[0].scope, "workspace switching must preserve the selected workspace worker before Clear space");
 
-  const clearResults = await cdp.evaluate("Promise.all([window.browserAPI.endWorkspace(), window.browserAPI.endWorkspace()])");
-  assert.deepEqual([...clearResults].sort(), [false, true], "concurrent Clear space requests must collapse to one storage clear");
+  await assertWorkerResponse(separateCdp, "separate", app);
+  await assertWorkerResponse(clearCdp, "active", app);
+  // Start the toolbar action and a duplicate IPC in the same turn.
+  const duplicateClear = await cdp.evaluate(`(() => {
+    const confirm = window.confirm;
+    try {
+      window.confirm = () => true;
+      document.getElementById("end-workspace").click();
+    } finally {
+      window.confirm = confirm;
+    }
+    return window.browserAPI.endWorkspace();
+  })()`);
+  assert.equal(duplicateClear, false, "the duplicate Clear space request should be rejected");
+  await waitFor(() => cdp.evaluate('document.getElementById("notice").textContent === "Workspace browsing data cleared."'),
+    "the toolbar Clear space request to succeed", app);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1,
     "concurrent Clear space requests to leave exactly one usable blank tab", app);
   await waitFor(async () => {
@@ -1060,6 +1108,8 @@ async function stopApp(child) {
   clearCdp.close();
   clearCdp = await cdpFor(clearCheckTarget);
   assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
+    hasCache: false,
+    hasIndexedDB: false,
     localStorage: null,
     cookie: "",
     indexedDB: null,
@@ -1073,11 +1123,14 @@ async function stopApp(child) {
     const registrations = await retryServiceWorkerRegistrations(clearCdp);
     return registrations && registrations.length === 0;
   }, "selected workspace service-worker registrations to be cleared", app);
+  await assertWorkerResponse(clearCdp, "network", app);
   await clearCdp.evaluate('fetch("/clear-http-cache?workspace=active", { cache: "force-cache" }).then(response => response.text())');
   assert.equal((await metrics()).clearHttpCache.active, 2, "Clear space should remove the active workspace's HTTP cache");
   await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2", "the separate workspace after Clear space", app);
   assert.deepEqual(await separateCdp.evaluate(clearStorageSnapshotExpression), {
+    hasCache: true,
+    hasIndexedDB: true,
     localStorage: "separate",
     cookie: "roomtrailSmoke=separate",
     indexedDB: "separate",
@@ -1094,6 +1147,7 @@ async function stopApp(child) {
     return registrations?.length === 1 && registrations[0].active === "activated" ? registrations : null;
   }, "separate workspace service-worker registration to remain active", app);
   assert.equal(survivingServiceWorkers[0].scope, separateServiceWorkers[0].scope, "Clear space must preserve service workers in other partitions");
+  await assertWorkerResponse(separateCdp, "separate", app);
   await separateCdp.evaluate('fetch("/clear-http-cache?workspace=separate", { cache: "force-cache" }).then(response => response.text())');
   assert.equal((await metrics()).clearHttpCache.separate, 1, "Clear space should not affect a separate workspace's HTTP cache");
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
