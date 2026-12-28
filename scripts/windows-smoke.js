@@ -37,7 +37,7 @@ const legacyWorkspaces = [
   { id: "legacy-workspace-1", name: "Legacy workspace", partition: "persist:roomtrail_legacy_1", unprotectedSites: ["already-paused.example"], restoreTabs: true, savedTabs: [], selectedTab: 1 },
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
 ];
-const counts = { pages: 0, trackers: 0, toolbarCsp: 0, clearHttpCache: { active: 0, separate: 0 } };
+const counts = { pages: 0, trackers: 0, toolbarCsp: 0, clearHttpCache: { active: 0, separate: 0, restart: 0 } };
 const server = http.createServer((req, res) => {
   if (req.url === "/metrics") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
       res.end("invalid workspace");
       return;
     }
-    counts.clearHttpCache[workspace]++;
+    counts.clearHttpCache[req.url.endsWith("&restart=1") ? "restart" : workspace]++;
     res.writeHead(200, { "content-type": "text/plain", "cache-control": "public, max-age=3600" });
     res.end(`roomtrail-${workspace}-http-cache`);
     return;
@@ -244,7 +244,7 @@ async function pageTargets(debugPort) {
 const clearStorageSeedExpression = workspace => `(async () => {
   const workspace = ${JSON.stringify(workspace)};
   localStorage.setItem("roomtrailSmoke", workspace);
-  document.cookie = "roomtrailSmoke=" + workspace + "; Path=/; SameSite=Strict";
+  document.cookie = "roomtrailSmoke=" + workspace + "; Max-Age=3600; Path=/; SameSite=Strict";
   await new Promise((resolve, reject) => {
     const request = indexedDB.open("roomtrail-clear-smoke", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("markers");
@@ -1007,6 +1007,13 @@ async function stopApp(child) {
     throw new Error(`OPFS lifecycle unsupported in packaged Electron: ${activeOpfsSeed.reason}`);
   }
   assert.equal((await metrics()).clearHttpCache.active, 1, "the active workspace's second fetch should use Chromium's HTTP cache");
+  // The immediate post-clear fetch repopulates its URL. Reserve a different key for restart.
+  const restartCacheUrl = "/clear-http-cache?workspace=active&restart=1";
+  const cacheProbe = url => `fetch(${JSON.stringify(url)}, { cache: "force-cache" }).then(response => response.text())`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal(await boundedEvaluation(clearCdp, cacheProbe(restartCacheUrl)), "roomtrail-active-http-cache");
+  }
+  assert.equal((await metrics()).clearHttpCache.restart, 1, "the restart marker must be cached before clearing");
   const activeServiceWorkers = await seedServiceWorker(clearCdp, "selected workspace");
   assert.match(activeServiceWorkers[0].scope, /^http:\/\/localhost:/, "the selected workspace worker should use the localhost fixture origin");
 
@@ -1309,6 +1316,52 @@ async function stopApp(child) {
   clearCdp = await cdpFor(mainExitPageTarget);
   await waitFor(async () => await clearCdp.evaluate("document.getElementById('crash-smoke-secret')?.textContent").catch(() => "") === crashMarkers[0], "the sensitive fixture after the main-process relaunch", app);
   await assertToolbarSemantics(cdp);
+
+  // The restored crash page shares the exact fixture origin and sets its own unrelated cookie.
+  assert.equal(await boundedEvaluation(clearCdp, "location.origin"), new URL(clearCheckUrl).origin);
+  const { cookie, ...clearedStores } = await boundedEvaluation(clearCdp, clearStorageSnapshotExpression);
+  assert.equal(cookie.split("; ").some(item => item.startsWith("roomtrailSmoke=")), false,
+    "the cleared persistent cookie must not return after restart");
+  assert.deepEqual(clearedStores, {
+    hasCache: false, hasIndexedDB: false, localStorage: null, indexedDB: null, cacheStorage: null
+  }, "cleared site storage must stay empty after restart");
+  const clearedRoot = await waitForOpfsState(clearCdp, "active", false, "cleared OPFS after restart", app);
+  assert.ok(!clearedRoot.entries.includes(opfsMarkers.active.filename));
+  assert.deepEqual(await serviceWorkerRegistrations(clearCdp), [], "no worker should return after restart");
+  await assertWorkerResponse(clearCdp, "network", app);
+  assert.equal(await boundedEvaluation(clearCdp, cacheProbe(restartCacheUrl)), "roomtrail-active-http-cache");
+  assert.equal((await metrics()).clearHttpCache.restart, 2, "the reserved URL must reach localhost after restart");
+
+  await cdp.evaluate('window.browserAPI.selectWorkspace("legacy-workspace-2")');
+  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === "legacy-workspace-2",
+    "the untouched workspace after restart", app);
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(separateAddress)})`);
+  const untouchedTarget = await waitFor(async () => (await pageTargets(debugPort)).find(item => item.url === separateAddress),
+    "the untouched storage fixture after restart", app);
+  const untouched = await cdpFor(untouchedTarget);
+  try {
+    await waitFor(() => boundedEvaluation(untouched, `location.href === ${JSON.stringify(separateAddress)} && document.readyState === "complete"`),
+      "the untouched page to finish loading", app);
+    assert.deepEqual(await boundedEvaluation(untouched, clearStorageSnapshotExpression), {
+      hasCache: true, hasIndexedDB: true, localStorage: "separate", cookie: "roomtrailSmoke=separate",
+      indexedDB: "separate", cacheStorage: "separate"
+    }, "the untouched partition must retain its own stores without reseeding");
+    const root = await waitForOpfsState(untouched, "separate", true, "untouched OPFS after restart", app);
+    assert.equal(root.contents, opfsMarkers.separate.contents);
+    assert.ok(root.entries.includes(opfsMarkers.separate.filename));
+    assert.deepEqual(await serviceWorkerRegistrations(untouched), separateServiceWorkers);
+    await assertWorkerResponse(untouched, "separate", app);
+    assert.equal(await boundedEvaluation(untouched, cacheProbe("/clear-http-cache?workspace=separate")), "roomtrail-separate-http-cache");
+    assert.equal((await metrics()).clearHttpCache.separate, 1, "the untouched HTTP cache should survive restart");
+  } finally {
+    untouched.close();
+  }
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.activeWorkspaceId === activeWorkspaceId && current.activeUrl === crashUrl;
+  }, "the restored crash page after restart isolation checks", app);
+  process.stdout.write("Clear space isolation confirmed across main-process relaunch without reseeding.\n");
 
   const nativeCrashVersionResponse = await fetch("http://127.0.0.1:" + debugPort + "/json/version");
   assert.equal(nativeCrashVersionResponse.ok, true, "the loopback debugging endpoint should expose the browser target before the native main-process crash");
