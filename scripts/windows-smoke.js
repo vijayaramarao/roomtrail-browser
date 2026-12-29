@@ -789,6 +789,78 @@ function keyboard(cdp) {
   };
 }
 
+async function createWorkspaceKeyboard(cdp, app) {
+  const press = keyboard(cdp);
+  const before = await cdp.evaluate("window.browserAPI.state()");
+  await cdp.evaluate("document.querySelector('#workspaces [aria-selected=true]').focus()");
+  await press("Tab", "Tab", 9);
+  const collapsed = () => cdp.evaluate(`
+    document.activeElement.matches('#add-workspace[aria-expanded=false]')
+    && document.querySelector('#workspace-name-form').hidden
+    && document.querySelector('#workspace-name').value === ''
+  `);
+  await waitFor(collapsed, "Tab to collapsed Add workspace", app);
+  async function enterName(text) {
+    await press(" ", "Space", 32);
+    await waitFor(() => cdp.evaluate(`
+      document.querySelector('#add-workspace').getAttribute('aria-expanded') === 'true'
+      && !document.querySelector('#workspace-name-form').hidden
+      && document.activeElement.id === 'workspace-name'
+    `), "expanded form with focused workspace name", app);
+    await cdp.command("Input.insertText", { text });
+    assert.equal(await cdp.evaluate("document.activeElement.value"), text);
+  }
+  await enterName("Discard me");
+  await press("Escape", "Escape", 27);
+  await waitFor(collapsed, "Escape resets name and returns focus to Add workspace", app);
+  const cancelled = await cdp.evaluate("window.browserAPI.state()");
+  assert.deepEqual(cancelled.workspaces, before.workspaces);
+  assert.equal(cancelled.activeWorkspaceId, before.activeWorkspaceId);
+
+  await enterName("Integration");
+  // Include the character event for Chromium's implicit form submission.
+  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await cdp.command("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" });
+  await cdp.command("Input.dispatchKeyEvent", { ...enter, type: "keyUp" });
+  await waitFor(collapsed, "Enter resets form and returns focus to Add workspace", app);
+  await waitFor(() => cdp.evaluate(`
+    document.querySelector('#workspaces [aria-selected=true]')?.textContent === 'Integration'
+    && document.querySelectorAll('#workspaces [role=tab]').length === ${before.workspaces.length + 1}
+  `), "one new selected Integration workspace", app);
+}
+
+async function cancelClearKeyboard(cdp, app) {
+  const press = keyboard(cdp);
+  const before = await cdp.evaluate("window.browserAPI.state()");
+  const focused = id => cdp.evaluate(`document.activeElement.id === ${JSON.stringify(id)}`);
+  await cdp.evaluate("document.querySelector('#restore-tabs').focus()");
+  await press("Tab", "Tab", 9);
+  await waitFor(() => focused("end-workspace"), "Tab to Clear space", app);
+  // Real keyboard activation; only the native confirmation response is simulated.
+  await cdp.evaluate(`(() => {
+    window.smokeClear = { original: window.confirm, messages: [] };
+    window.confirm = message => {
+      window.smokeClear.messages.push(message);
+      return false;
+    };
+  })()`);
+  try {
+    await press(" ", "Space", 32);
+    const messages = await cdp.evaluate("window.smokeClear.messages");
+    assert.equal(messages.length, 1);
+    assert.match(messages[0], /Clear cookies, cache, site storage, and saved tab addresses for “Integration”/);
+  } finally {
+    await cdp.evaluate("window.confirm = window.smokeClear.original; delete window.smokeClear");
+  }
+  await waitFor(() => focused("end-workspace"), "Clear space retains focus after cancellation", app);
+  await press("Tab", "Tab", 9, 8);
+  await waitFor(() => focused("restore-tabs"), "Shift+Tab back to Restore tabs", app);
+  const after = await cdp.evaluate("window.browserAPI.state()");
+  assert.equal(after.activeWorkspaceId, before.activeWorkspaceId);
+  assert.deepEqual(after.tabs.map(tab => tab.id), before.tabs.map(tab => tab.id));
+  assert.equal(after.activeUrl, before.activeUrl);
+}
+
 async function tabToFiltering(cdp, app) {
   await waitFor(() => cdp.evaluate("document.querySelector('#site-filtering:enabled') !== null"),
     "filtering available on fixture", app);
@@ -1213,11 +1285,7 @@ async function stopApp(child) {
   const preservedRegistrations = await seedServiceWorker(pageCdp, "preserved workspace");
   assert.match(preservedRegistrations[0].scope, /^http:\/\/publisher\.example:/, "preserved worker should use the fixture origin");
 
-  await cdp.evaluate(`(() => {
-    document.getElementById("add-workspace").click();
-    document.getElementById("workspace-name").value = "Integration";
-    document.getElementById("workspace-name-form").requestSubmit();
-  })()`);
+  await createWorkspaceKeyboard(cdp, app);
   await waitFor(async () => {
     const current = await cdp.evaluate("window.browserAPI.state()");
     return current.workspaces.find(item => item.id === current.activeWorkspaceId)?.name === "Integration" && current.tabs.length === 1;
@@ -1380,6 +1448,7 @@ async function stopApp(child) {
   assert.equal(separateServiceWorkers[0].scope, activeServiceWorkers[0].scope, "both partitions should register the same fixture scope");
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace before Clear space", app);
+  await cancelClearKeyboard(cdp, app);
   assert.deepEqual(await clearCdp.evaluate(clearStorageSnapshotExpression), {
     hasCache: true,
     hasIndexedDB: true,
@@ -1387,7 +1456,7 @@ async function stopApp(child) {
     cookie: "roomtrailSmoke=active",
     indexedDB: "active",
     cacheStorage: "active"
-  }, "workspace switching must not remove the selected workspace's seeded stores before Clear space");
+  }, "cancelling Clear space must not remove the selected workspace's seeded stores before Clear space");
   if (activeOpfsSeed.supported) {
     const selectedOpfsBeforeClear = await waitForOpfsState(clearCdp, "active", true, "selected workspace OPFS marker before Clear space", app);
     assert.equal(selectedOpfsBeforeClear.contents, opfsMarkers.active.contents, "workspace switching must preserve selected workspace OPFS contents before Clear space");
