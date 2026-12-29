@@ -781,13 +781,87 @@ async function assertToolbarCsp(cdp) {
   assert.equal(counts.toolbarCsp, 0, "blocked toolbar resources and form navigation must not reach the local fixture");
 }
 
-async function checkAddressKeyboard(cdp, pageUrl, app) {
-  async function press(key, code, windowsVirtualKeyCode, modifiers = 0) {
+function keyboard(cdp) {
+  return async function press(key, code, windowsVirtualKeyCode, modifiers = 0) {
     for (const type of ["rawKeyDown", "keyUp"]) {
       await cdp.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers });
     }
+  };
+}
+
+async function checkTabKeyboard(cdp, state, app) {
+  const press = keyboard(cdp);
+  const [first, second] = state.workspaces.map(item => item.id);
+  const original = state.tabs.find(item => item.active).id;
+  const workspaceFocus = "#workspaces [role=tab][aria-selected=true]";
+  const tabFocus = "#tabs [role=tab][aria-selected=true]";
+
+  async function expectPage(label, workspace, count, url, focus, expectedId) {
+    const current = await waitFor(async () => {
+      const snapshot = await cdp.evaluate(`(async () => {
+        const current = await window.browserAPI.state();
+        return document.activeElement.matches(${JSON.stringify(focus)})
+          && document.getElementById("address").value === current.activeUrl
+          && document.querySelectorAll("#tabs [role=tab]").length === current.tabs.length
+          ? current : null;
+      })()`);
+      return snapshot?.activeWorkspaceId === workspace && snapshot.tabs.length === count
+        && snapshot.activeUrl === url ? snapshot : null;
+    }, label, app);
+    const active = current.tabs.filter(tab => tab.active);
+    assert.equal(active.length, 1, label);
+    assert.equal(active[0].url, url, label);
+    if (expectedId !== undefined) assert.equal(active[0].id, expectedId, label);
+    const toolbar = await assertToolbarSemantics(cdp);
+    assert.equal(toolbar.activeTabId, active[0].id, label);
+    assert.equal(toolbar.activeWorkspaceId, workspace, label);
+    return active[0].id;
   }
 
+  // Seed focus once. Keep the non-first tab selected across workspace switches.
+  await cdp.evaluate(`document.querySelector("${workspaceFocus}").focus()`);
+  await press("t", "KeyT", 84, 2);
+  const blank = await expectPage("Ctrl+T", first, 2, "", workspaceFocus);
+  assert.notEqual(blank, original);
+  await press("ArrowRight", "ArrowRight", 39);
+  const other = await expectPage("ArrowRight workspace", second, 1, "", workspaceFocus);
+  assert.notEqual(other, blank);
+  await press("ArrowLeft", "ArrowLeft", 37);
+  await expectPage("ArrowLeft workspace", first, 2, "", workspaceFocus, blank);
+  await press("End", "End", 35);
+  await expectPage("End workspace", second, 1, "", workspaceFocus, other);
+  await press("Home", "Home", 36);
+  await expectPage("Home workspace", first, 2, "", workspaceFocus, blank);
+
+  // Disabled navigation controls can change the number of intervening stops.
+  const limit = await cdp.evaluate("document.querySelectorAll('.chrome button, .chrome input').length");
+  for (let i = 0; i < limit; i++) {
+    await press("Tab", "Tab", 9);
+    if (await cdp.evaluate("document.activeElement.closest('#tabs') !== null")) break;
+  }
+  await expectPage("Tab to selected tab", first, 2, "", tabFocus, blank);
+  await press("ArrowLeft", "ArrowLeft", 37);
+  await expectPage("ArrowLeft tab", first, 2, state.activeUrl, tabFocus, original);
+  await press("ArrowRight", "ArrowRight", 39);
+  await expectPage("ArrowRight tab", first, 2, "", tabFocus, blank);
+  await press("Home", "Home", 36);
+  await expectPage("Home tab", first, 2, state.activeUrl, tabFocus, original);
+  await press("End", "End", 35);
+  await expectPage("End tab", first, 2, "", tabFocus, blank);
+  await press("w", "KeyW", 87, 2);
+  await expectPage("Ctrl+W restores survivor focus", first, 1, state.activeUrl, tabFocus, original);
+
+  await press("Tab", "Tab", 9);
+  await expectPage("Tab to close control", first, 1, state.activeUrl, "#close-active-tab", original);
+  await press("t", "KeyT", 84, 2);
+  await expectPage("Ctrl+T from close control", first, 2, "", "#close-active-tab");
+  assert.match(await cdp.evaluate("document.getElementById('close-active-tab').getAttribute('aria-label')"), /^Close active tab:/, "active-tab close control should have an accessible name");
+  await press(" ", "Space", 32);
+  await expectPage("Space closes active tab", first, 1, state.activeUrl, "#close-active-tab", original);
+}
+
+async function checkAddressKeyboard(cdp, pageUrl, app) {
+  const press = keyboard(cdp);
   // Start from the focused address left by the toolbar zoom check.
   const onGo = () => cdp.evaluate("document.activeElement.matches('#address-form .go-button')");
   const onAddress = () => cdp.evaluate("document.activeElement.id === 'address'");
@@ -937,66 +1011,7 @@ async function stopApp(child) {
   await delay(500);
   counts.pages = 0;
   counts.trackers = 0;
-  const firstWorkspaceId = state.activeWorkspaceId;
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
-  const secondWorkspaceId = await waitFor(async () => {
-    const result = await cdp.evaluate(`(async () => {
-      const current = await window.browserAPI.state();
-      return current.activeWorkspaceId !== ${JSON.stringify(firstWorkspaceId)}
-        && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId ? current.activeWorkspaceId : null;
-    })()`);
-    return result || null;
-  }, "ArrowRight workspace navigation and rerendered focus", app);
-  await assertToolbarSemantics(cdp);
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); })()`);
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.activeWorkspaceId === ${JSON.stringify(firstWorkspaceId)}
-      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
-  })()`), "ArrowLeft workspace navigation and rerendered focus", app);
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); })()`);
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.activeWorkspaceId === ${JSON.stringify(secondWorkspaceId)}
-      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
-  })()`), "End workspace navigation and rerendered focus", app);
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#workspaces [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); })()`);
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.activeWorkspaceId === ${JSON.stringify(firstWorkspaceId)}
-      && document.activeElement?.dataset.workspaceId === current.activeWorkspaceId;
-  })()`), "Home workspace navigation and rerendered focus", app);
-  await assertToolbarSemantics(cdp);
-  await cdp.evaluate("window.browserAPI.newTab()");
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.tabs.length === 2 && document.querySelectorAll("#tabs [role=tab]").length === 2;
-  })()`), "second rendered tab for keyboard navigation", app);
-  state = await cdp.evaluate("window.browserAPI.state()");
-  const secondTabId = state.tabs.find(item => item.active).id;
-  const firstTabId = state.tabs.find(item => !item.active).id;
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab]"); tab.focus(); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); })()`);
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.tabs.find(item => item.id === ${JSON.stringify(secondTabId)})?.active
-      && document.activeElement?.dataset.tabId === ${JSON.stringify(secondTabId)};
-  })()`), "ArrowRight tab navigation and rerendered focus", app);
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); })()`);
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.tabs.find(item => item.id === ${JSON.stringify(firstTabId)})?.active
-      && document.activeElement?.dataset.tabId === ${JSON.stringify(firstTabId)};
-  })()`), "Home tab navigation and rerendered focus", app);
-  await cdp.evaluate(`(() => { const tab = document.querySelector("#tabs [role=tab][aria-selected=true]"); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); })()`);
-  await waitFor(async () => await cdp.evaluate(`(async () => {
-    const current = await window.browserAPI.state();
-    return current.tabs.find(item => item.id === ${JSON.stringify(secondTabId)})?.active
-      && document.activeElement?.dataset.tabId === ${JSON.stringify(secondTabId)};
-  })()`), "End tab navigation and rerendered focus", app);
-  await assertToolbarSemantics(cdp);
-  assert.match(await cdp.evaluate("document.getElementById('close-active-tab').getAttribute('aria-label')"), /^Close active tab:/, "active-tab close control should have an accessible name");
-  await cdp.evaluate("document.getElementById('close-active-tab').click()");
-  await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).tabs.length === 1, "close active tab action", app);
+  await checkTabKeyboard(cdp, state, app);
   const pageUrl = `http://publisher.example:${server.address().port}/`;
   assert.equal(await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(pageUrl)})`), true);
   await waitFor(async () => (await metrics()).pages >= 1, "the local test page", app);
