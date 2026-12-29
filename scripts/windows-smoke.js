@@ -38,7 +38,33 @@ const legacyWorkspaces = [
   { id: "legacy-workspace-2", name: "Second legacy workspace", partition: "persist:roomtrail_legacy_2", unprotectedSites: [] }
 ];
 const counts = { pages: 0, trackers: 0, toolbarCsp: 0, clearHttpCache: { active: 0, separate: 0, restart: 0 } };
+function silentWav() {
+  // Eight seconds of mono, unsigned 8-bit PCM at 8 kHz.
+  const rate = 8000;
+  const size = rate * 8;
+  const wav = Buffer.alloc(44 + size, 128);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + size, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(size, 40);
+  return wav;
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url === "/silent.wav") {
+    const wav = silentWav();
+    res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length, "cache-control": "no-store" });
+    res.end(wav);
+    return;
+  }
   if (req.url === "/metrics") {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify(counts));
@@ -101,6 +127,62 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
   res.end(`<!doctype html><title>Local test page</title><input id="zoom-focus" value="focus marker">${seedScript}${trackerScript}`);
 });
+
+async function checkPlayback() {
+  // Give Chromium a seekable source without requiring HTTP range support.
+  const response = await fetch("/silent.wav", { signal: AbortSignal.timeout(3000) });
+  if (!response.ok) throw new Error("WAV fixture returned HTTP " + response.status);
+  const audio = new Audio();
+  const source = URL.createObjectURL(await response.blob());
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function until(label, ready) {
+    const deadline = performance.now() + 4000;
+    while (!ready()) {
+      if (audio.error || performance.now() >= deadline) {
+        throw new Error(label + " failed at " + audio.currentTime + "s: " + (audio.error?.message || "timeout"));
+      }
+      await delay(50);
+    }
+  }
+
+  async function play() {
+    let timer;
+    try {
+      await Promise.race([
+        audio.play(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Audio play timed out")), 4000);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  try {
+    audio.src = source;
+    await play();
+    await until("Initial playback", () => !audio.paused && audio.currentTime >= 0.25);
+    audio.pause();
+    const pausedAt = audio.currentTime;
+    await delay(300);
+    if (!audio.paused || audio.ended || Math.abs(audio.currentTime - pausedAt) > 0.05) {
+      throw new Error("Pause did not hold at " + pausedAt + "s");
+    }
+    const target = pausedAt < 3 ? 4 : 1;
+    audio.currentTime = target;
+    await until("Paused seek", () => audio.paused && !audio.seeking && Math.abs(audio.currentTime - target) < 0.1);
+    const resumedAt = audio.currentTime;
+    await play();
+    await until("Resumed playback", () => !audio.paused && audio.currentTime >= resumedAt + 0.25);
+    return true;
+  } finally {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    URL.revokeObjectURL(source);
+  }
+}
 
 async function metrics() {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/metrics`);
@@ -937,6 +1019,7 @@ async function stopApp(child) {
   pageCdp = await cdpFor(initialPermissionTarget);
   assert.equal(await pageCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
   await assertPermissionMatrix(pageCdp, "initial workspace before restart");
+  assert.equal(await boundedEvaluation(pageCdp, `(${checkPlayback})()`, 25000), true, "local audio playback");
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "private live address before restart", app);
   await waitFor(async () => {
