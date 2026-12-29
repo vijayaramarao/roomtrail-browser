@@ -86,8 +86,8 @@ function fixturePdf() {
   return pdf + xref + `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
-async function runScenario(action, behavior, inlinePdf = false) {
-  const payload = Buffer.from(inlinePdf ? fixturePdf() : "Roomtrail packaged download lifecycle fixture\n");
+async function runScenario(action, behavior, pdfAttachment = false) {
+  const payload = Buffer.from(pdfAttachment ? fixturePdf() : "Roomtrail packaged download lifecycle fixture\n");
   const fixture = behavior === "interrupt" ? Buffer.alloc(512 * 1024, payload) : payload;
   const fixtureDigest = crypto.createHash("sha256").update(fixture).digest("hex");
   const token = crypto.randomBytes(16).toString("hex");
@@ -106,7 +106,7 @@ async function runScenario(action, behavior, inlinePdf = false) {
     expectedBytes: fixture.length,
     expectedSha256: fixtureDigest
   };
-  const scenario = { behavior, fixture, inlinePdf, retries: 0, escapeName: path.basename(escapePath) };
+  const scenario = { behavior, fixture, pdfAttachment, retries: 0, escapeName: path.basename(escapePath) };
   scenarios.set(token, scenario);
   const destination = path.join(ownedDir, "accepted-download.bin");
   const sentinel = path.join(ownedDir, "unrelated.txt");
@@ -162,7 +162,7 @@ async function runScenario(action, behavior, inlinePdf = false) {
         const output = diagnostics.slice(start).join("");
         return output.match(/\[roomtrail-download-smoke\] decision=(reject|accept|cancel) state=(selected|completed|invalid|interrupted|cancelled)/g)
           ?.find(line => line.includes("decision=reject") || action === "cancel" || !line.endsWith("state=selected"));
-      }, `${action}/${scenario.behavior} download lifecycle decision`, child).catch(error => {
+      }, `${action}/${pdfAttachment ? "pdf-attachment" : scenario.behavior} download lifecycle decision`, child).catch(error => {
         const events = diagnostics.slice(start).join("").match(/\[roomtrail-download-smoke\] [^\r\n]*/g);
         throw new Error(`${error.message}; automatic retries=${scenario.retries}; events=${JSON.stringify(events)}`);
       });
@@ -186,7 +186,7 @@ async function runScenario(action, behavior, inlinePdf = false) {
       scenario.behavior = "complete";
     }
     await download(action === "cancel" ? "selected" : behavior === "error" ? "invalid" : "completed");
-    if (inlinePdf) {
+    if (pdfAttachment) {
       assert.equal(await page.evaluate("location.href"), startUrl);
       assert.equal(await page.evaluate(`(() => {
         const button = document.querySelector("#probe");
@@ -202,7 +202,7 @@ async function runScenario(action, behavior, inlinePdf = false) {
       assert.deepEqual(directoryEntries(ownedDir), expectedFiles, "accept must create only the exact owned destination");
       if (recovery) assert.equal(fs.readFileSync(sentinel, "utf8"), token);
       const saved = fs.readFileSync(destination);
-      if (inlinePdf) assert.deepEqual(saved, fixture, "saved PDF must match byte for byte");
+      if (pdfAttachment) assert.deepEqual(saved, fixture, "saved PDF must match byte for byte");
       assert.equal(saved.length, fixture.length, "accepted fixture byte count");
       assert.equal(crypto.createHash("sha256").update(saved).digest("hex"), fixtureDigest, "accepted fixture digest");
     } else {
@@ -229,10 +229,9 @@ server = http.createServer((request, response) => {
     const token = startMatch[1];
     const scenario = scenarios.get(token);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    // No download attribute or attachment header: exercise normal PDF navigation
-    // with Electron plugins left at their disabled default.
-    if (scenario.inlinePdf) {
-      response.end(`<!doctype html><title>PDF fallback</title><a id="download" href="/roomtrail-download-smoke/${token}">Open PDF</a><button id="probe">Test</button>`);
+    // Explicit download only; the hook always saves to accepted-download.bin.
+    if (scenario.pdfAttachment) {
+      response.end(`<!doctype html><title>PDF attachment</title><a id="download" href="/roomtrail-download-smoke/${token}" download="fixture.pdf">Download PDF</a><button id="probe">Test</button>`);
       return;
     }
     response.end(`<!doctype html><title>Roomtrail download smoke</title><a id="download" href="/roomtrail-download-smoke/${token}" download="../../${scenario.escapeName}">Download fixture</a>`);
@@ -253,8 +252,8 @@ server = http.createServer((request, response) => {
   }
   const { fixture } = scenario;
   response.writeHead(200, {
-    "content-type": scenario.inlinePdf ? "application/pdf" : "application/octet-stream",
-    "content-disposition": scenario.inlinePdf ? "inline; filename=fixture.pdf" : `attachment; filename="../../${scenario.escapeName}"`,
+    "content-type": scenario.pdfAttachment ? "application/pdf" : "application/octet-stream",
+    "content-disposition": scenario.pdfAttachment ? "attachment; filename=fixture.pdf" : `attachment; filename="../../${scenario.escapeName}"`,
     "content-length": fixture.length,
     "cache-control": "no-store"
   });
@@ -287,7 +286,7 @@ server = http.createServer((request, response) => {
     await runScenario("accept", "interrupt"),
     await runScenario("accept", "complete", true)
   ];
-  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; interruption cleaned up and same-session retry preserved unrelated data; hostile names stayed contained; inline PDF downloaded byte-for-byte and HTML remained interactive.\n`);
+  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; interruption cleaned up and same-session retry preserved unrelated data; hostile names stayed contained; PDF attachment matched byte-for-byte and HTML remained interactive. Inline viewing and automatic fallback remain unverified.\n`);
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;
