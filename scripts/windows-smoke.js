@@ -635,7 +635,8 @@ async function stopApp(child) {
   }, "the packaged legal notice window", app);
   legalCdp = await cdpFor(legalTarget);
   const legalText = await waitFor(async () => {
-    const text = await legalCdp.evaluate("document.body.textContent").catch(() => "");
+    // The heading can appear while Chromium is still parsing the trailing notices.
+    const text = await legalCdp.evaluate("document.readyState === 'complete' ? document.body.textContent : ''").catch(() => "");
     return text.includes("About Roomtrail") ? text : null;
   }, "legal notice content", app);
   assert.ok(legalText.includes("Project publisher: Roomtrail.org"));

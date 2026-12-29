@@ -6,12 +6,12 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline/promises");
 const { spawn, execFileSync } = require("node:child_process");
-const { repository, readRepository, removeTemporaryProfile, isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
+const { checkSearch, repository, readRepository, removeTemporaryProfile, isPublicAddress, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode } = require("./real-site-report");
 const { listenPublicNetworkProxy } = require("./public-network-proxy");
 const { findToolbarTarget } = require("./windows-toolbar-target");
 
 function usage() {
-  return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> (--github-reading | [--load-only] <public-hostname> [public-hostname ...])";
+  return "Usage: node scripts/windows-real-site-report.js <Roomtrail.exe> --revision <40-character-commit> --output <report.md> (--duckduckgo-search | --github-reading | [--load-only] <public-hostname> [public-hostname ...])";
 }
 
 function parseArgs(argv) {
@@ -20,6 +20,7 @@ function parseArgs(argv) {
   let revision;
   let output;
   let loadOnly = false;
+  let search = false;
   let githubReading = false;
   const sites = [];
   while (args.length) {
@@ -27,11 +28,15 @@ function parseArgs(argv) {
     if (arg === "--revision" && args.length) revision = args.shift();
     else if (arg === "--output" && args.length) output = args.shift();
     else if (arg === "--load-only") loadOnly = true;
+    else if (arg === "--duckduckgo-search" && !search) search = true;
     else if (arg === "--github-reading" && !githubReading) githubReading = true;
     else if (arg.startsWith("--")) throw new Error("unknown option");
     else sites.push(normalizePublicHostname(arg));
   }
-  if (githubReading) {
+  if (search) {
+    if (githubReading || loadOnly || sites.length) throw new Error(usage());
+    sites.push("duckduckgo.com");
+  } else if (githubReading) {
     if (loadOnly || sites.length) throw new Error(usage());
     sites.push("github.com");
   }
@@ -39,7 +44,7 @@ function parseArgs(argv) {
   normalizeRevision(revision);
   if (loadOnly && sites.length !== 1) throw new Error("load-only mode requires exactly one public hostname");
   if (sites.length > 10) throw new Error("at most 10 sites may be tested in one run");
-  return { githubReading, appPath: path.resolve(appPath), loadOnly, output: path.resolve(output), revision, sites: [...new Set(sites)] };
+  return { search, githubReading, appPath: path.resolve(appPath), loadOnly, output: path.resolve(output), revision, sites: [...new Set(sites)] };
 }
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -142,7 +147,7 @@ let publicNetworkProxy;
   userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomtrail-real-sites-"));
   const debugPort = await freePort();
   const appArgs = [`--remote-debugging-address=127.0.0.1`, `--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`];
-  if (options.loadOnly || options.githubReading) {
+  if (options.loadOnly || options.githubReading || options.search) {
     publicNetworkProxy = await listenPublicNetworkProxy();
     const proxyPort = publicNetworkProxy.address().port;
     appArgs.push(`--proxy-server=http://127.0.0.1:${proxyPort}`, "--proxy-bypass-list=<-loopback>", "--disable-quic");
@@ -165,8 +170,9 @@ let publicNetworkProxy;
   const results = [];
   for (const hostname of options.sites) {
     stage = "dns";
-    const allowedHostnames = options.githubReading ? new Set([hostname]) : await allowedHostnamesFor(hostname);
-    if (options.githubReading) await requirePublicResolution(hostname);
+    const guided = options.githubReading || options.search;
+    const allowedHostnames = guided ? new Set([hostname]) : await allowedHostnamesFor(hostname);
+    if (guided) await requirePublicResolution(hostname);
     stage = "navigation";
     await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(options.githubReading ? repository : `https://${hostname}/`)})`);
     const state = await waitForSettledSite(cdp, app, allowedHostnames, "the selected public hostname or its validated www redirect to settle");
@@ -174,10 +180,12 @@ let publicNetworkProxy;
     if (!state.protectionEnabled || state.siteFilteringPaused) throw new Error("filtering is not confirmed on for the selected site");
     const errorCode = safeErrorCode(state.activeError);
     stage = "interaction";
-    if (options.githubReading) {
-      const outcome = await readRepository(state,
+    if (guided) {
+      const run = options.search ? checkSearch : readRepository;
+      const outcome = await run(state,
         prompt => choose(rl, prompt, ["works", "breaks", "unclear"]),
-        () => cdp.evaluate("window.browserAPI.state()"));
+        () => cdp.evaluate("window.browserAPI.state()"),
+        expression => cdp.evaluate(expression));
       results.push({ hostname, errorCode, outcome, pauseFixed: "not-tested" });
       continue;
     }
@@ -211,7 +219,7 @@ let publicNetworkProxy;
   stage = "cleanup";
   const profileRemoved = cleanup();
   stage = "report";
-  const report = renderReport({ profileRemoved, revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results, observation: options.githubReading ? "github-reading" : options.loadOnly ? "load-only" : "manual" });
+  const report = renderReport({ profileRemoved, revision: options.revision, windowsVersion: `${os.release()} ${os.arch()}`, generatedAt: new Date(), results, observation: options.search ? "duckduckgo-search" : options.githubReading ? "github-reading" : options.loadOnly ? "load-only" : "manual" });
   fs.mkdirSync(path.dirname(options.output), { recursive: true });
   fs.writeFileSync(options.output, report, { encoding: "utf8", flag: "wx" });
   process.stdout.write("Sanitized compatibility report written. Review it before sharing.\n");
