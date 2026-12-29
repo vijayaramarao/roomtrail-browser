@@ -722,6 +722,35 @@ async function assertToolbarCsp(cdp) {
   assert.equal(counts.toolbarCsp, 0, "blocked toolbar resources and form navigation must not reach the local fixture");
 }
 
+async function checkAddressKeyboard(cdp, pageUrl, app) {
+  async function press(key, code, windowsVirtualKeyCode, modifiers = 0) {
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await cdp.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, modifiers });
+    }
+  }
+
+  // Start from the focused address left by the toolbar zoom check.
+  const onGo = () => cdp.evaluate("document.activeElement.matches('#address-form .go-button')");
+  const onAddress = () => cdp.evaluate("document.activeElement.id === 'address'");
+  await press("Tab", "Tab", 9);
+  await waitFor(onGo, "Tab from address to Go", app);
+  await press("Tab", "Tab", 9, 8); // Shift
+  await waitFor(onAddress, "Shift+Tab from Go to address", app);
+
+  // Collapse any selection made by tabbing before testing Ctrl+L.
+  const selection = () => cdp.evaluate(`(() => {
+    const field = document.getElementById("address");
+    return [field.value, field.selectionStart, field.selectionEnd];
+  })()`);
+  await press("End", "End", 35);
+  assert.deepEqual(await selection(), [pageUrl, pageUrl.length, pageUrl.length], "End places the caret after the URL");
+  await press("Tab", "Tab", 9);
+  await waitFor(onGo, "Go focus before Ctrl+L", app);
+  await press("l", "KeyL", 76, 2); // Control
+  await waitFor(onAddress, "Ctrl+L returns focus from Go to address", app);
+  assert.deepEqual(await selection(), [pageUrl, 0, pageUrl.length], "Ctrl+L selects the entire fixture URL");
+}
+
 async function zoomFeedback(cdp) {
   return cdp.evaluate(`(() => {
     const level = document.getElementById("zoom-level");
@@ -944,6 +973,7 @@ async function stopApp(child) {
     return current.pageZoomPercent === 110 && feedback.text === "Zoom 110%" && feedback.announcement === "Page zoom 110 percent";
   }, "Ctrl+Plus zoom feedback from toolbar focus", app);
   assert.equal(await cdp.evaluate("document.activeElement.id"), "address", "page zoom should preserve toolbar focus");
+  await checkAddressKeyboard(cdp, pageUrl, app);
 
   await cdp.evaluate("window.browserAPI.newTab()");
   const defaultZoomTabId = await waitFor(async () => {
