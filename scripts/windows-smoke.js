@@ -129,7 +129,11 @@ const server = http.createServer((req, res) => {
 });
 
 async function checkPlayback() {
-  const audio = new Audio("/silent.wav");
+  // Give Chromium a seekable source without requiring HTTP range support.
+  const response = await fetch("/silent.wav", { signal: AbortSignal.timeout(3000) });
+  if (!response.ok) throw new Error("WAV fixture returned HTTP " + response.status);
+  const audio = new Audio();
+  const source = URL.createObjectURL(await response.blob());
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function until(label, ready) {
     const deadline = performance.now() + 4000;
@@ -156,7 +160,7 @@ async function checkPlayback() {
   }
 
   try {
-    // CDP evaluates with userGesture enabled. Start before the first await.
+    audio.src = source;
     await play();
     await until("Initial playback", () => !audio.paused && audio.currentTime >= 0.25);
     audio.pause();
@@ -176,6 +180,7 @@ async function checkPlayback() {
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
+    URL.revokeObjectURL(source);
   }
 }
 
