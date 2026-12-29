@@ -184,6 +184,88 @@ async function checkPlayback() {
   }
 }
 
+async function checkVideoPlayback() {
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function bounded(promise, label) {
+    let timer;
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + " timed out")), 4000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Record a silent test pattern; only sample the decoded WebM, never the input.
+  const pattern = document.createElement("canvas");
+  pattern.width = pattern.height = 64;
+  const paint = pattern.getContext("2d");
+  const stream = pattern.captureStream(15);
+  const mimeType = "video/webm;codecs=vp8";
+  const chunks = [];
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType });
+    recorder.ondataavailable = event => chunks.push(event.data);
+    const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let frame = 0; frame < 30; frame++) {
+      paint.fillStyle = frame % 10 < 5 ? "red" : "blue";
+      paint.fillRect(0, 0, 64, 64);
+      await delay(100);
+    }
+    recorder.stop();
+    await bounded(stopped, "VP8 recording");
+  } finally {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    stream.getTracks().forEach(track => track.stop());
+  }
+
+  const video = document.createElement("video");
+  video.muted = true;
+  const sample = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const source = URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+  async function expectChange(start, previous) {
+    const deadline = performance.now() + 4000;
+    while (!video.error && !video.ended && performance.now() < deadline) {
+      if (!video.paused && video.readyState >= 2) {
+        sample.drawImage(video, 0, 0, 1, 1);
+        const [r, g, b] = sample.getImageData(0, 0, 1, 1).data;
+        const color = r > 180 && g < 80 && b < 80 ? "red" :
+          b > 180 && g < 80 && r < 80 ? "blue" : null;
+        if (color && !previous) previous = color;
+        if (color && color !== previous && video.currentTime >= start + 0.25) return color;
+      }
+      await delay(50);
+    }
+    throw new Error("Expected video color change after " + start + "s: " +
+      (video.error?.message || "stopped at " + video.currentTime + "s"));
+  }
+
+  try {
+    document.body.append(video);
+    video.src = source;
+    await bounded(video.play(), "Video play");
+    const color = await expectChange(0);
+    video.pause();
+    const pausedAt = video.currentTime;
+    await delay(300);
+    if (!video.paused || video.ended || Math.abs(video.currentTime - pausedAt) > 0.05) {
+      throw new Error("Video did not stay paused");
+    }
+    await bounded(video.play(), "Video resume");
+    await expectChange(pausedAt, color);
+    return true;
+  } finally {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.remove();
+    URL.revokeObjectURL(source);
+  }
+}
+
 async function metrics() {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/metrics`);
   if (!response.ok) throw new Error(`Fixture server returned HTTP ${response.status}`);
@@ -745,7 +827,11 @@ async function stopApp(child) {
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, true, "legacy opt-in restoration should remain enabled");
   assert.equal(state.tabs.length, 2, "legacy saved tabs should restore without loss");
   assert.match(state.activeUrl, /\/legacy-selected$/, "legacy active selection and path should survive query removal");
-  const migratedLegacy = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  // The selected URL can be visible while disk still holds the first tab's partial restore.
+  const migratedLegacy = await waitFor(() => {
+    const settings = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+    return settings.workspaces?.[0]?.savedTabs?.length === 2 ? settings : null;
+  }, "both restored legacy tabs to be persisted", app);
   assert.equal(Array.isArray(migratedLegacy), false, "legacy workspace array should be rewritten as the current settings envelope on load");
   assert.equal(migratedLegacy.activeWorkspaceId, "legacy-workspace-1", "legacy migration should preserve the selected workspace");
   assert.deepEqual(migratedLegacy.workspaces[0].unprotectedSites, ["already-paused.example"], "legacy migration should preserve filter exceptions");
@@ -1020,6 +1106,7 @@ async function stopApp(child) {
   assert.equal(await pageCdp.evaluate("isSecureContext"), true, "localhost fixture should be a secure context for browser permission APIs");
   await assertPermissionMatrix(pageCdp, "initial workspace before restart");
   assert.equal(await boundedEvaluation(pageCdp, `(${checkPlayback})()`, 25000), true, "local audio playback");
+  assert.equal(await boundedEvaluation(pageCdp, `(${checkVideoPlayback})()`, 30000), true, "local VP8 video playback");
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "private live address before restart", app);
   await waitFor(async () => {
