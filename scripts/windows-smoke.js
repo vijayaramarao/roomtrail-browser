@@ -58,7 +58,66 @@ function silentWav() {
   return wav;
 }
 
+let sessionVisit = 0;
+function serveSession(req, res) {
+  const authenticated = (req.headers.cookie || "").split(/; */).includes("rtSession=synthetic");
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method === "POST" && (req.url === "/session/login" || req.url === "/session/logout")) {
+    req.resume();
+    const logout = req.url === "/session/logout";
+    if (authenticated !== logout) return res.writeHead(403).end();
+    res.writeHead(303, {
+      Location: "/session/account",
+      "Set-Cookie": "rtSession=" + (logout ? "; Max-Age=0" : "synthetic") + "; HttpOnly; SameSite=Lax; Path=/session"
+    });
+    return res.end();
+  }
+  if (req.method !== "GET" || req.url !== "/session/account") return res.writeHead(404).end();
+  const action = authenticated ? "logout" : "login";
+  res.setHeader("Content-Type", "text/html");
+  res.end(`<!doctype html><form method="post" action="/session/${action}">
+    <button data-visit="${++sessionVisit}">${action}</button></form>`);
+}
+
+async function checkSession(toolbar, active, separate, activeId, child) {
+  const account = `http://localhost:${server.address().port}/session/account`;
+  async function switchTo(id) {
+    await boundedEvaluation(toolbar, `window.browserAPI.selectWorkspace(${JSON.stringify(id)})`);
+    await waitFor(async () => (await boundedEvaluation(toolbar, "window.browserAPI.state()")).activeWorkspaceId === id,
+      "session fixture workspace switch", child);
+  }
+
+  async function visit(client, command, expectedAction, description) {
+    // Require a fresh server response even when reload or redirect keeps the same URL.
+    const previous = sessionVisit;
+    await boundedEvaluation(command === submit ? client : toolbar, command);
+    const action = await waitFor(() => boundedEvaluation(client, `(() => {
+      const button = document.querySelector("form button[data-visit]");
+      return location.href === ${JSON.stringify(account)} && document.readyState === "complete" &&
+        Number(button?.dataset.visit) > ${previous} && button.textContent;
+    })()`).catch(() => false), description, child);
+    assert.equal(action, expectedAction, description);
+    assert.equal(await boundedEvaluation(client, 'document.cookie.includes("rtSession=")'), false, "session must be HttpOnly");
+  }
+
+  const navigate = `window.browserAPI.navigate(${JSON.stringify(account)})`;
+  const submit = 'document.querySelector("form button[data-visit]").click()';
+  const reload = 'document.getElementById("reload").click()';
+  await switchTo(activeId);
+  await visit(active, navigate, "login", "initial anonymous session");
+  await visit(active, submit, "logout", "signed in after POST and 303");
+  await visit(active, reload, "logout", "session on reload");
+  await switchTo("legacy-workspace-2");
+  await visit(separate, navigate, "login", "separate workspace remains anonymous");
+  await switchTo(activeId);
+  await visit(active, reload, "logout", "original session after workspace switch");
+  await visit(active, submit, "login", "signed out after POST and 303");
+  await visit(active, reload, "login", "logout persists on reload");
+  process.stdout.write("Windows loopback login redirect, session isolation and logout passed.\n");
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url.startsWith("/session/")) return serveSession(req, res);
   if (req.url === "/silent.wav") {
     const wav = silentWav();
     res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length, "cache-control": "no-store" });
@@ -1341,6 +1400,7 @@ async function stopApp(child) {
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(permissionUrl)})`);
   await waitFor(async () => await separateCdp.evaluate("location.pathname").catch(() => "") === "/permissions", "the separate workspace permission test page", app);
   await assertPermissionMatrix(separateCdp, "separate workspace after restart");
+  await checkSession(cdp, clearCdp, separateCdp, activeWorkspaceId, app);
   separateCdp.close();
   await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId === activeWorkspaceId, "the active workspace after permission isolation checks", app);
