@@ -789,6 +789,50 @@ function keyboard(cdp) {
   };
 }
 
+async function tabToFiltering(cdp, app) {
+  await waitFor(() => cdp.evaluate("document.querySelector('#site-filtering:enabled') !== null"),
+    "filtering available on fixture", app);
+  await cdp.evaluate("document.querySelector('#address-form .go-button').focus()");
+  await keyboard(cdp)("Tab", "Tab", 9);
+  await expectFiltering(cdp, app, false);
+}
+
+async function expectFiltering(cdp, app, paused) {
+  const action = paused ? "Resume" : "Pause";
+  await waitFor(async () => {
+    const state = await cdp.evaluate("window.browserAPI.state()");
+    return state.protectionEnabled && state.activeHostname === "publisher.example"
+      && state.siteFilteringPaused === paused && await cdp.evaluate(`
+        document.activeElement.matches("button#site-filtering:enabled")
+        && document.activeElement.textContent === "Filters ${paused ? "off" : "on"}"
+        && document.activeElement.getAttribute("aria-label") ===
+          "${action} filtering on publisher.example, including third-party page requests"
+      `);
+  }, `focused ${action} filtering button and matching fixture state`, app);
+}
+
+async function toggleRestoreKeyboard(cdp, app, workspaceId, enabled) {
+  async function expectRestore(checked) {
+    await waitFor(async () => {
+      const state = await cdp.evaluate("window.browserAPI.state()");
+      return state.activeWorkspaceId === workspaceId
+        && state.workspaces.find(item => item.id === workspaceId)?.restoreTabs === checked
+        && await cdp.evaluate(`
+          document.activeElement.matches("input#restore-tabs[type=checkbox]:enabled")
+          && document.activeElement.labels[0]?.textContent.trim() === "Restore tabs"
+          && document.activeElement.checked === ${checked}
+        `);
+    }, `focused Restore tabs checkbox and workspace setting = ${checked}`, app);
+  }
+
+  await tabToFiltering(cdp, app);
+  const press = keyboard(cdp);
+  await press("Tab", "Tab", 9);
+  await expectRestore(!enabled);
+  await press(" ", "Space", 32);
+  await expectRestore(enabled);
+}
+
 async function checkTabKeyboard(cdp, state, app) {
   const press = keyboard(cdp);
   const [first, second] = state.workspaces.map(item => item.id);
@@ -1140,8 +1184,9 @@ async function stopApp(child) {
   assert.deepEqual((await pageTargets(debugPort)).map(item => item.id).sort(), targetsBeforeUnsupported.map(item => item.id).sort(), "unsupported popup schemes must not create page or native-window targets");
   assert.deepEqual(await metrics(), metricsBeforeUnsupported, "unsupported popup schemes must not request the local fixture");
 
-  const paused = await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
-  assert.equal(paused, true, "toolbar request should pause filtering for the current hostname");
+  await tabToFiltering(cdp, app);
+  await keyboard(cdp)(" ", "Space", 32);
+  await expectFiltering(cdp, app, true);
   const afterFilterToggle = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   assert.equal(afterFilterToggle.activeWorkspaceId, state.activeWorkspaceId, "changing filter settings should preserve the active workspace");
   assert.equal(Array.isArray(afterFilterToggle.workspaces), true, "legacy workspace array should migrate to the current settings envelope");
@@ -1156,7 +1201,9 @@ async function stopApp(child) {
   state = await cdp.evaluate("window.browserAPI.state()");
   assert.equal(state.siteFilteringPaused, true);
 
-  await cdp.evaluate("window.browserAPI.toggleSiteFiltering()");
+  await expectFiltering(cdp, app, true);
+  await keyboard(cdp)(" ", "Space", 32);
+  await expectFiltering(cdp, app, false);
   await waitFor(async () => (await metrics()).pages >= 3, "page reload after resuming filters", app);
   await delay(500);
   assert.equal((await metrics()).trackers, 1, "resuming filters should block the tracker again");
@@ -1184,7 +1231,7 @@ async function stopApp(child) {
   await waitFor(async () => (await metrics()).pages >= 4, "the same hostname in a fresh workspace", app);
   await delay(500);
   assert.equal((await metrics()).trackers, 1, "filter exceptions must not leak into another workspace");
-  await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
+  await toggleRestoreKeyboard(cdp, app, state.activeWorkspaceId, true);
   const privateAddress = `http://dummy-object-user:dummy-object-password@publisher.example:${server.address().port}/restore?dummy-object-token=private#dummy-object-fragment`;
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "live navigation to retain its query and fragment", app);
@@ -1251,7 +1298,7 @@ async function stopApp(child) {
   assert.equal(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs[0], expectedSavedAddress, "legacy object-format saved state should be rewritten query-free on load");
   assert.deepEqual(stored.workspaces.find(item => item.id === "legacy-workspace-1").unprotectedSites, ["already-paused.example"], "object-format migration should preserve filter exceptions");
   assert.doesNotMatch(JSON.stringify(stored), /dummy-object-user|dummy-object-password|dummy-object-token|dummy-object-fragment/, "object-format load migration must remove dummy sensitive URL components from disk");
-  await cdp.evaluate("window.browserAPI.setRestoreTabs(false)");
+  await toggleRestoreKeyboard(cdp, app, restartedState.activeWorkspaceId, false);
   stored = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
   assert.deepEqual(stored.workspaces.find(item => item.id === stored.activeWorkspaceId).savedTabs, [], "opt-out should delete saved addresses");
 
@@ -1743,7 +1790,7 @@ async function stopApp(child) {
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
   const crashEvidence = inventoryCrashEvidence(userDataDir);
   process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
-  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; eight representative unsupported popup scheme families are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; one CDP-triggered GPU-process crash preserves browser/page state and toolbar semantics; one smoke-only fixed nonzero main-process exit omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; one loopback-CDP-triggered native main-process crash omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; the first smoke-only toolbar renderer crash triggers one automatic toolbar reload while preserving browser/page state and semantics, while a second crash remains unrecovered for a bounded observation window without killing the browser or page renderer; bounded crash evidence inside the retained isolated profile is inventoried.\n");
+  process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; Space pauses and resumes site filtering and toggles Restore tabs with matching focus, labels and workspace state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; eight representative unsupported popup scheme families are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; one CDP-triggered GPU-process crash preserves browser/page state and toolbar semantics; one smoke-only fixed nonzero main-process exit omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; one loopback-CDP-triggered native main-process crash omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; the first smoke-only toolbar renderer crash triggers one automatic toolbar reload while preserving browser/page state and semantics, while a second crash remains unrecovered for a bounded observation window without killing the browser or page renderer; bounded crash evidence inside the retained isolated profile is inventoried.\n");
 })().catch(error => {
   process.stderr.write(`${redactCrashMarkers(error.stack || error)}\n`);
   if (diagnostics.length) process.stderr.write(redactCrashMarkers(diagnostics.join("")));
