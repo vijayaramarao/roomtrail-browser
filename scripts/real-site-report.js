@@ -71,7 +71,7 @@ function matchingPublicHostname(requested, observed) {
 }
 
 function renderReport({ revision, windowsVersion, generatedAt, results, profileRemoved, observation = "manual" }) {
-  if (!new Set(["manual", "load-only", "github-reading"]).has(observation)) throw new Error("invalid observation mode");
+  if (!new Set(["manual", "load-only", "github-reading", "duckduckgo-search"]).has(observation)) throw new Error("invalid observation mode");
   const rows = results.map(result => {
     if (!OUTCOMES.has(result.outcome) || !PAUSE_RESULTS.has(result.pauseFixed)) throw new Error("invalid report result");
     return `| ${normalizePublicHostname(result.hostname)} | ${safeErrorCode(result.errorCode)} | ${result.outcome} | ${result.pauseFixed} |`;
@@ -82,13 +82,13 @@ function renderReport({ revision, windowsVersion, generatedAt, results, profileR
 - Windows version: \`${String(windowsVersion).replace(/[^0-9A-Za-z._ -]/g, "") || "not-recorded"}\`
 - Run time (UTC): \`${new Date(generatedAt).toISOString()}\`
 - Profile: fresh temporary Roomtrail profile; automatic cleanup: ${profileRemoved === true ? "removed" : profileRemoved === false ? "failed — manual removal required; run incomplete" : "not confirmed"}
-- Observation: ${observation === "github-reading" ? "guided GitHub reading and Back (manual, filters on)" : observation === "manual" ? "manual filters-on compatibility check" : "automated filters-on load only; visual compatibility was not assessed"}
+- Observation: ${observation === "duckduckgo-search" ? "guided DuckDuckGo address-bar search, Back and Forward (manual, filters on)" : observation === "github-reading" ? "guided GitHub reading and Back (manual, filters on)" : observation === "manual" ? "manual filters-on compatibility check" : "automated filters-on load only; visual compatibility was not assessed"}
 
 | Public hostname | Load error | Filters-on result | Pausing filters fixed breakage |
 | --- | --- | --- | --- |
 ${rows}
 
-${observation === "github-reading" ? "Success requires human confirmation at each checkpoint. No pause test or matrix assessment." : observation === "manual" ? "Results are manual observations of the selected public homepages. `works` means the tester's chosen key content or action worked; it is not a comprehensive compatibility or privacy result." : "The hosted runner confirmed only that the packaged app settled on the selected public hostname (or its validated www variant) with filters on. The `unclear` result is deliberate: no person assessed page content or behavior, and pausing filters was not attempted."} Counts of blocked requests are intentionally not reported because a request count alone does not identify trackers or explain site breakage.
+${["github-reading", "duckduckgo-search"].includes(observation) ? "Success requires human confirmation at each checkpoint. No pause test or matrix assessment." : observation === "manual" ? "Results are manual observations of the selected public homepages. `works` means the tester's chosen key content or action worked; it is not a comprehensive compatibility or privacy result." : "The hosted runner confirmed only that the packaged app settled on the selected public hostname (or its validated www variant) with filters on. The `unclear` result is deliberate: no person assessed page content or behavior, and pausing filters was not attempted."} Counts of blocked requests are intentionally not reported because a request count alone does not identify trackers or explain site breakage.
 
 This report contains no full URLs, query strings, credentials, page titles/content, request hosts, free-form notes, or browsing history. Website requests still went directly to each site and its dependencies during the test.
 `;
@@ -129,4 +129,46 @@ async function readRepository(initial, choose, getState) {
   return "works";
 }
 
-module.exports = { repository, readRepository, removeTemporaryProfile, isPublicAddress, matchingPublicHostname, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode };
+const searchHome = "https://duckduckgo.com/";
+const searchWords = "how do rainbows form";
+
+async function checkSearch(initial, choose, getState, evaluate) {
+  const id = initial.tabs?.find(tab => tab.active)?.id;
+  function protectedTab(state) {
+    const tab = state?.tabs?.find(item => item.active);
+    return id != null && tab?.id === id && tab.loading === false &&
+      state.activeHostname === "duckduckgo.com" && state.activeUrlTruncated === false &&
+      state.protectionEnabled === true && state.siteFilteringPaused === false && state.activeError === "";
+  }
+  if (!protectedTab(initial) || initial.activeUrl !== searchHome) return "unclear";
+  // Exercise the toolbar submit handler, not a preconstructed results URL.
+  if (await evaluate(`(() => {
+    const address = document.getElementById("address");
+    address.focus();
+    address.value = ${JSON.stringify(searchWords)};
+    address.form.requestSubmit();
+    return true;
+  })()`) !== true) return "unclear";
+
+  const steps = [
+    "Are relevant results readable and scrollable? Do not open links.",
+    "Use Roomtrail Back. Is the search homepage visible again?",
+    "Use Roomtrail Forward. Are the same search results usable again?"
+  ];
+  for (const [index, prompt] of steps.entries()) {
+    const answer = await choose(prompt + " Wait for loading to finish before answering.");
+    const state = await getState();
+    if (!protectedTab(state)) return "unclear";
+    if (answer !== "works") return answer;
+    if (index === 1) {
+      if (state.activeUrl !== searchHome) return "unclear";
+    } else {
+      const url = new URL(state.activeUrl);
+      if (url.origin + url.pathname !== searchHome || url.username || url.password ||
+          url.searchParams.getAll("q").length !== 1 || url.searchParams.get("q") !== searchWords) return "unclear";
+    }
+  }
+  return "works";
+}
+
+module.exports = { checkSearch, repository, readRepository, removeTemporaryProfile, isPublicAddress, matchingPublicHostname, normalizePublicHostname, normalizeRevision, renderReport, safeErrorCode };

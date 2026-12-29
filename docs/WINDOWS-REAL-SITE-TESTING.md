@@ -96,3 +96,15 @@ The only uploaded artifact is the sanitized Markdown report above, retained for 
 ## Limits
 
 The report is a small compatibility sample. A successful result does not prove complete site compatibility, tracker blocking, privacy, or security. A failure does not prove filtering caused the problem unless the pause comparison fixes it. The workflow does not identify individual requests or trackers and intentionally records no request URLs or page data. The hosted proxy materially reduces DNS-rebinding/private-address risk, but it is not a general browser sandbox or a claim that a malicious public site is safe. It does not constrain non-HTTP(S) operating-system traffic, and pinning one validated address per connection can expose CDN failover differences from an ordinary user session.
+
+## Optional guided address-bar search (local Windows only)
+
+From the reviewed checkout matching the packaged candidate, run:
+
+```powershell
+npm run report:real-sites -- release/win-unpacked/Roomtrail.exe --revision (git rev-parse HEAD) --output search.md --duckduckgo-search
+```
+
+This contacts DuckDuckGo and its dependencies through the public-destination proxy. The runner opens its homepage and submits **how do rainbows form** through Roomtrail’s address form. There is no query or host argument. Do not combine with another mode, type your own search, open results, or pause filtering.
+
+Wait for each load. Check that relevant results are readable and scrollable, use Roomtrail **Back** to return to the homepage, then **Forward** to restore usable results. Answer each prompt with `works`, `breaks`, or `unclear` (including challenges or uncertain results). Success requires all three confirmations and matching settled destinations in the original protected tab. This is a single manual sample, not a matrix row or a keyboard-input test. Only share the sanitized report, never the query URL or results.

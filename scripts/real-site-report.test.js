@@ -93,3 +93,41 @@ test("guided reading requires both file visits and Back returns in one protected
     assert.equal(await run(change), "unclear");
   }
 });
+
+test("guided search submits the fixed words through the address form and checks protected history", async () => {
+  const { checkSearch } = require("./real-site-report");
+  const home = { activeUrl: "https://duckduckgo.com/", activeHostname: "duckduckgo.com",
+    activeUrlTruncated: false, activeError: "", protectionEnabled: true, siteFilteringPaused: false,
+    tabs: [{ id: 1, active: true, loading: false }] };
+  const results = { ...home, activeUrl: home.activeUrl + "?q=how+do+rainbows+form&ia=web" };
+  const run = (states, answer = "works", initial = home) => checkSearch(initial, () => answer,
+    () => states.shift(), expression => {
+      assert.match(expression, /getElementById\("address"\)/);
+      assert.match(expression, /address.value = "how do rainbows form"/);
+      assert.match(expression, /address.form.requestSubmit\(\)/);
+      return true;
+    });
+  assert.equal(await run([results, home, results]), "works");
+  assert.equal(await run([results], "breaks"), "breaks");
+  assert.equal(await run([results], "unclear"), "unclear");
+  assert.equal(await run([results, results, results]), "unclear");
+  assert.equal(await run([results, home, home]), "unclear");
+  for (const change of [
+    { activeUrl: home.activeUrl + "?q=other" }, { activeUrl: results.activeUrl + "&q=other" },
+    { activeHostname: "other.org" }, { activeError: "ERR_FAILED" }, { activeUrlTruncated: true },
+    { siteFilteringPaused: true }, { protectionEnabled: false }, { tabs: [] },
+    { tabs: [{ id: 2, active: true, loading: false }] }, { tabs: [{ id: 1, active: true, loading: true }] }
+  ]) {
+    assert.equal(await run([results, home, { ...results, ...change }]), "unclear");
+  }
+  assert.equal(await checkSearch({ ...home, protectionEnabled: false }), "unclear");
+});
+
+test("search evidence includes the guided mode but not search or page data", () => {
+  const report = renderReport({ observation: "duckduckgo-search", revision: "a".repeat(40),
+    generatedAt: new Date(), windowsVersion: "10 x64", profileRemoved: true,
+    results: [{ hostname: "duckduckgo.com", outcome: "works", pauseFixed: "not-tested",
+      activeUrl: "https://duckduckgo.com/?q=secret", activeTitle: "private title" }] });
+  assert.match(report, /DuckDuckGo address-bar search, Back and Forward/);
+  assert.doesNotMatch(report, /https?:|secret|private title|rainbows|\?q=/);
+});
