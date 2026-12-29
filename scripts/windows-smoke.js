@@ -827,7 +827,11 @@ async function stopApp(child) {
   assert.equal(state.workspaces.find(item => item.id === state.activeWorkspaceId).restoreTabs, true, "legacy opt-in restoration should remain enabled");
   assert.equal(state.tabs.length, 2, "legacy saved tabs should restore without loss");
   assert.match(state.activeUrl, /\/legacy-selected$/, "legacy active selection and path should survive query removal");
-  const migratedLegacy = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  // The selected URL can be visible while disk still holds the first tab's partial restore.
+  const migratedLegacy = await waitFor(() => {
+    const settings = JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+    return settings.workspaces?.[0]?.savedTabs?.length === 2 ? settings : null;
+  }, "both restored legacy tabs to be persisted", app);
   assert.equal(Array.isArray(migratedLegacy), false, "legacy workspace array should be rewritten as the current settings envelope on load");
   assert.equal(migratedLegacy.activeWorkspaceId, "legacy-workspace-1", "legacy migration should preserve the selected workspace");
   assert.deepEqual(migratedLegacy.workspaces[0].unprotectedSites, ["already-paused.example"], "legacy migration should preserve filter exceptions");
