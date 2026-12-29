@@ -50,11 +50,11 @@ test("readiness limits and project attribution are explicit", () => {
   assert.match(html, /VijayaRamarao and contributors/);
 });
 
-test("Cloudflare configuration is static and documented", () => {
+test("static hosting requirements are documented", () => {
   assert.match(headers, /Content-Security-Policy:/);
   assert.match(hosting, /Production branch.*`main`/i);
   assert.match(hosting, /Build output directory.*`site`/i);
-  assert.match(hosting, /Unstoppable Domains/);
+  assert.match(hosting, /site\/_headers/);
   assert.match(hosting, /www\.roomtrail\.org/);
   assert.equal(fs.existsSync(path.join(root, "site", "CNAME")), false);
   assert.equal(fs.existsSync(path.join(root, "site", "_redirects")), false);
