@@ -67,8 +67,27 @@ async function stopApp(child) {
 function directoryEntries(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).map(entry => entry.name).sort();
 }
-async function runScenario(action, behavior) {
-  const payload = Buffer.from("Roomtrail packaged download lifecycle fixture\n");
+function fixturePdf() {
+  // ASCII only: string offsets are byte offsets in the cross-reference table.
+  const paint = "1 0 0 rg 0 0 200 300 re f\n0 1 0 rg 200 0 200 300 re f\n0 0 1 rg 400 0 200 300 re f\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] /Resources << >> /Contents 4 0 R >>",
+    `<< /Length ${paint.length} >>\nstream\n${paint}endstream`
+  ];
+  let pdf = "%PDF-1.4\n";
+  const size = objects.length + 1;
+  let xref = `xref\n0 ${size}\n0000000000 65535 f \n`;
+  objects.forEach((object, index) => {
+    xref += String(pdf.length).padStart(10, "0") + " 00000 n \n";
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  return pdf + xref + `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
+
+async function runScenario(action, behavior, inlinePdf = false) {
+  const payload = Buffer.from(inlinePdf ? fixturePdf() : "Roomtrail packaged download lifecycle fixture\n");
   const fixture = behavior === "interrupt" ? Buffer.alloc(512 * 1024, payload) : payload;
   const fixtureDigest = crypto.createHash("sha256").update(fixture).digest("hex");
   const token = crypto.randomBytes(16).toString("hex");
@@ -87,7 +106,7 @@ async function runScenario(action, behavior) {
     expectedBytes: fixture.length,
     expectedSha256: fixtureDigest
   };
-  const scenario = { behavior, fixture, retries: 0, escapeName: path.basename(escapePath) };
+  const scenario = { behavior, fixture, inlinePdf, retries: 0, escapeName: path.basename(escapePath) };
   scenarios.set(token, scenario);
   const destination = path.join(ownedDir, "accepted-download.bin");
   const sentinel = path.join(ownedDir, "unrelated.txt");
@@ -167,6 +186,15 @@ async function runScenario(action, behavior) {
       scenario.behavior = "complete";
     }
     await download(action === "cancel" ? "selected" : behavior === "error" ? "invalid" : "completed");
+    if (inlinePdf) {
+      assert.equal(await page.evaluate("location.href"), startUrl);
+      assert.equal(await page.evaluate(`(() => {
+        const button = document.querySelector("#probe");
+        button.addEventListener("click", () => button.textContent = "clicked");
+        button.click();
+        return button.textContent;
+      })()`), "clicked", "original HTML must remain interactive after PDF download");
+    }
     await stopApp(child);
 
     if (action === "accept" && scenario.behavior === "complete") {
@@ -174,6 +202,7 @@ async function runScenario(action, behavior) {
       assert.deepEqual(directoryEntries(ownedDir), expectedFiles, "accept must create only the exact owned destination");
       if (recovery) assert.equal(fs.readFileSync(sentinel, "utf8"), token);
       const saved = fs.readFileSync(destination);
+      if (inlinePdf) assert.deepEqual(saved, fixture, "saved PDF must match byte for byte");
       assert.equal(saved.length, fixture.length, "accepted fixture byte count");
       assert.equal(crypto.createHash("sha256").update(saved).digest("hex"), fixtureDigest, "accepted fixture digest");
     } else {
@@ -200,6 +229,12 @@ server = http.createServer((request, response) => {
     const token = startMatch[1];
     const scenario = scenarios.get(token);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    // No download attribute or attachment header: exercise normal PDF navigation
+    // with Electron plugins left at their disabled default.
+    if (scenario.inlinePdf) {
+      response.end(`<!doctype html><title>PDF fallback</title><a id="download" href="/roomtrail-download-smoke/${token}">Open PDF</a><button id="probe">Test</button>`);
+      return;
+    }
     response.end(`<!doctype html><title>Roomtrail download smoke</title><a id="download" href="/roomtrail-download-smoke/${token}" download="../../${scenario.escapeName}">Download fixture</a>`);
     return;
   }
@@ -218,8 +253,8 @@ server = http.createServer((request, response) => {
   }
   const { fixture } = scenario;
   response.writeHead(200, {
-    "content-type": "application/octet-stream",
-    "content-disposition": `attachment; filename="../../${scenario.escapeName}"`,
+    "content-type": scenario.inlinePdf ? "application/pdf" : "application/octet-stream",
+    "content-disposition": scenario.inlinePdf ? "inline; filename=fixture.pdf" : `attachment; filename="../../${scenario.escapeName}"`,
     "content-length": fixture.length,
     "cache-control": "no-store"
   });
@@ -249,9 +284,10 @@ server = http.createServer((request, response) => {
     await runScenario("cancel", "slow"),
     await runScenario("accept", "complete"),
     await runScenario("accept", "error"),
-    await runScenario("accept", "interrupt")
+    await runScenario("accept", "interrupt"),
+    await runScenario("accept", "complete", true)
   ];
-  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; interruption cleaned up and same-session retry preserved unrelated data; hostile names stayed contained.\n`);
+  process.stdout.write(`Windows download lifecycle smoke passed: cancel left no files; accept wrote ${results[1].bytes} bytes with SHA-256 ${results[1].digest}; validation-error cleanup left no destination or partial files; interruption cleaned up and same-session retry preserved unrelated data; hostile names stayed contained; inline PDF downloaded byte-for-byte and HTML remained interactive.\n`);
 })().catch(error => {
   process.stderr.write(`${error.stack || error}\n`);
   process.exitCode = 1;

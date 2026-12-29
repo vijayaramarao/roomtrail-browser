@@ -44,6 +44,7 @@ keep separate cookies and site storage.
 | Tabs | A visible loading indicator respects reduced motion. Accessible tab names and busy states signal when a page is loading. |
 | Tab restoration | Opt in per workspace. Roomtrail saves a limited set of HTTP(S) addresses without credentials, query strings or fragments. Restoration is off by default. |
 | Local filtering | Bundled EasyList and EasyPrivacy rules run locally. They can miss trackers or break sites. |
+| PDFs | Roomtrail does not enable an inline PDF viewer. Save the PDF and open it in a separate reader. |
 | Permissions and downloads | Website permissions are denied by default. Roomtrail asks where to save each download before writing it. |
 
 ### Privacy and limits

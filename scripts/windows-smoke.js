@@ -58,76 +58,7 @@ function silentWav() {
   return wav;
 }
 
-function fixturePdf() {
-  // ASCII only: string offsets are byte offsets in the cross-reference table.
-  const paint = "1 0 0 rg 0 0 200 300 re f\n0 1 0 rg 200 0 200 300 re f\n0 0 1 rg 400 0 200 300 re f\n";
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 300] /Resources << >> /Contents 4 0 R >>",
-    `<< /Length ${paint.length} >>\nstream\n${paint}endstream`
-  ];
-  let pdf = "%PDF-1.4\n";
-  const size = objects.length + 1;
-  let xref = `xref\n0 ${size}\n0000000000 65535 f \n`;
-  objects.forEach((object, index) => {
-    xref += String(pdf.length).padStart(10, "0") + " 00000 n \n";
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-  });
-  return pdf + xref + `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
-}
-
-// Decode in the toolbar, independent of the viewer's DOM and extension origin.
-async function hasPdfBands(data) {
-  const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-  const canvas = new OffscreenCanvas(120, 80);
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(bitmap, 0, 0, 120, 80);
-  bitmap.close();
-  const pixels = ctx.getImageData(0, 0, 120, 80).data;
-  let rows = 0;
-  for (let y = 0; y < 80; y++) {
-    const bands = [];
-    for (let x = 0; x < 120; x++) {
-      const i = (120 * y + x) * 4;
-      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-      bands.push(r > 200 && g < 60 && b < 60 ? "R" :
-        g > 200 && r < 60 && b < 60 ? "G" :
-        b > 200 && r < 60 && g < 60 ? "B" : ".");
-    }
-    rows = /R{10,}.{0,2}G{10,}.{0,2}B{10,}/.test(bands.join("")) ? rows + 1 : 0;
-    if (rows >= 8) return true;
-  }
-  return false;
-}
-
-async function checkInlinePdf(toolbar, page, previousUrl, app) {
-  const url = new URL("/bands.pdf", previousUrl).href;
-  await toolbar.evaluate(`window.browserAPI.navigate(${JSON.stringify(url)})`);
-  await waitFor(async () => {
-    if ((await toolbar.evaluate("window.browserAPI.state()")).activeUrl !== url) return false;
-    const { data } = await page.command("Page.captureScreenshot", { format: "png" });
-    return toolbar.evaluate(`(${hasPdfBands})(${JSON.stringify(data)})`);
-  }, "inline PDF red/green/blue bands in the page screenshot", app);
-  await toolbar.evaluate("window.browserAPI.back()");
-  await waitFor(async () => {
-    if ((await toolbar.evaluate("window.browserAPI.state()")).activeUrl !== previousUrl) return false;
-    return page.evaluate(`location.href === ${JSON.stringify(previousUrl)} &&
-      document.readyState === "complete" && !!document.querySelector("#zoom-focus")`).catch(() => false);
-  }, "Back from PDF to local HTML", app);
-  await page.evaluate('document.querySelector("#zoom-focus").select()');
-  await page.command("Input.insertText", { text: "after PDF" });
-  assert.equal(await page.evaluate('document.querySelector("#zoom-focus").value'), "after PDF");
-  console.log("Inline PDF bands rendered; Back restored editable HTML");
-}
-
 const server = http.createServer((req, res) => {
-  if (req.url === "/bands.pdf") {
-    res.writeHead(200, { "content-type": "application/pdf", "content-disposition": "inline", "cache-control": "no-store" });
-    res.end(fixturePdf());
-    return;
-  }
   if (req.url === "/silent.wav") {
     const wav = silentWav();
     res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length, "cache-control": "no-store" });
@@ -1176,7 +1107,6 @@ async function stopApp(child) {
   await assertPermissionMatrix(pageCdp, "initial workspace before restart");
   assert.equal(await boundedEvaluation(pageCdp, `(${checkPlayback})()`, 25000), true, "local audio playback");
   assert.equal(await boundedEvaluation(pageCdp, `(${checkVideoPlayback})()`, 30000), true, "local VP8 video playback");
-  await checkInlinePdf(cdp, pageCdp, permissionUrl, app);
   await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(privateAddress)})`);
   await waitFor(async () => (await cdp.evaluate("window.browserAPI.state()")).activeUrl.includes("/restore?dummy-object-token=private#dummy-object-fragment"), "private live address before restart", app);
   await waitFor(async () => {
