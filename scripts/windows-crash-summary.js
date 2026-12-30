@@ -40,16 +40,6 @@ function reportingSnapshot() {
   };
 }
 
-function publicInventory(inventory) {
-  const { candidateFiles, candidateListTruncated, traversalTruncated, inspected, skippedOversize } = inventory;
-  const incomplete = candidateListTruncated || traversalTruncated || skippedOversize.length > 0 || !inspected.length;
-  return {
-    candidateFiles, candidateListTruncated, traversalTruncated,
-    inspected: inspected.length,
-    skippedOversize: skippedOversize.length,
-    markers: inventory.retainedEvidenceContainsMarkers ? "present" : incomplete ? "not-inspected" : "absent"
-  };
-}
 
 const configurationProbe = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -156,4 +146,4 @@ Write-Output "$($records.Count):$matchesFound"
   }
 }
 
-module.exports = { countEntries, reportingSnapshot, publicInventory, reportingConfiguration, applicationEvents };
+module.exports = { countEntries, reportingSnapshot, reportingConfiguration, applicationEvents };

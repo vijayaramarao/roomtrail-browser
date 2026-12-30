@@ -19,7 +19,9 @@ Hosted smoke logs `Native crash Application events:` for the existing native cra
 
 In the Windows package job, look for `Native crash WER entry counts` immediately after native crash recovery. It compares direct entries (files or directories) in local CrashDumps and user/machine WER queues and archives just before Browser.crash and after relaunch, before toolbar crashes. No recursion or content reads in these locations. Only `observed` with count zero means an opened directory was empty. Missing directories, unknown/access errors and truncation beyond 10,000 are incomplete. Unrelated activity and delayed reporting can affect either snapshot. Counts establish neither attribution, policy nor upload behavior.
 
-Actions prints only aggregate profile inventory and withholds failure diagnostics. Local runs retain detailed output for private inspection only. Neither snapshot replaces manual review.
+Both modes print aggregate inventory only; Actions also withholds failure diagnostics.
+
+After shutdown, look for `Profile diagnostic marker scan:` in Windows package logs. Only the disposable profile’s known root diagnostic names and direct diagnostic-directory log/text files are eligible (see windows-crash-inventory.js). Dumps, site storage, links and OS locations are never searched. Bounds: 10,000 entries, 32 eligible files, 1 MiB each, 8 MiB total. Exact UTF-8 and UTF-16LE/BE matches yield `present` and fail smoke. Only `absent` means at least one eligible file and complete clean coverage within scope. Treat `no-candidates`, `incomplete` (skips, read failures or limits) and `unavailable` (inventory failure) as not-inspected. This does not clear excluded artifacts. Neither snapshot replaces manual review.
 
 ## Manual review sequence
 
