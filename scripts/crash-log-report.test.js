@@ -98,7 +98,7 @@ test("resource exhaustion stays independent of passing crash checks and empty in
   assert.equal(overallOutcome(validateEvidence(value)), "FAIL");
 });
 
-const { countEntries, publicInventory, reportingConfiguration } = require("./windows-crash-summary");
+const { countEntries, reportingConfiguration } = require("./windows-crash-summary");
 
 test("WER counts separate unavailable and partial reads from empty and capped observations", () => {
   for (const code of ["ENOENT", "EACCES"]) {
@@ -120,16 +120,6 @@ test("WER counts separate unavailable and partial reads from empty and capped ob
     assert.deepEqual(result, size < 0 ? { status: "unknown" } :
       { status: size > 10000 ? "truncated" : "observed", count: Math.min(size, 10000) });
   }
-});
-
-test("public crash inventory omits profile and file details without hiding marker findings", () => {
-  const file = { path: "private", size: 12345 };
-  const inventory = { profile: "private", candidateFiles: 2, candidateListTruncated: false,
-    traversalTruncated: false, inspected: [file], skippedOversize: [file], inspectedBytes: 12345 };
-  assert.deepEqual(publicInventory(inventory), { candidateFiles: 2, candidateListTruncated: false,
-    traversalTruncated: false, inspected: 1, skippedOversize: 1, markers: "not-inspected" });
-  assert.equal(publicInventory({ ...inventory, retainedEvidenceContainsMarkers: true }).markers, "present");
-  assert.equal(publicInventory({ ...inventory, inspected: [file, file], skippedOversize: [] }).markers, "absent");
 });
 
 test("WER configuration preserves only scoped settings and bounded statuses", () => {
@@ -185,4 +175,51 @@ test("Application evidence separates zero from incomplete or unsafe responses", 
   }
   assert.deepEqual(applicationEvents(1, 2, () => { throw Error("private"); }), { status: "unavailable" });
   assert.deepEqual(applicationEvents(0, 120001, () => "0:0"), { status: "unavailable" });
+});
+
+const { inventoryCrashEvidence } = require("./windows-crash-inventory");
+
+function profileScan(t) {
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "profile-test-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return { root, scan: () => inventoryCrashEvidence(root, ["synthetic-secret"]) };
+}
+
+test("profile scan never opens dump, storage or unrelated candidates", t => {
+  const { root, scan } = profileScan(t);
+  for (const name of ["crash.dmp", "crash.mdmp", "crash.bin", "notes.txt", "Partitions/debug.log"]) {
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "synthetic-secret");
+  }
+  const open = t.mock.method(fs, "openSync");
+  assert.equal(scan().status, "no-candidates");
+  assert.equal(open.mock.callCount(), 0);
+});
+
+test("profile scan reports only aggregates and detects UTF-8 and both UTF-16 orders", t => {
+  const { root, scan } = profileScan(t);
+  const file = path.join(root, "chrome_debug.log");
+  fs.writeFileSync(file, "ordinary");
+  assert.equal(scan().status, "absent");
+  const wide = Buffer.from("synthetic-secret", "utf16le");
+  for (const bytes of [Buffer.from("synthetic-secret"), wide, Buffer.from(wide).swap16()]) {
+    fs.writeFileSync(file, Buffer.concat([Buffer.from("x"), bytes]));
+    assert.deepEqual(scan(), { status: "present", candidateFiles: 1, eligibleFiles: 1,
+      inspected: 1, skippedOversize: 0, candidateListTruncated: false, traversalTruncated: false });
+  }
+});
+
+test("limits, links and missing profiles cannot establish absence", t => {
+  const { root, scan } = profileScan(t);
+  assert.equal(inventoryCrashEvidence(path.join(root, "missing"), ["secret"]).status, "unavailable");
+  fs.writeFileSync(path.join(root, "debug.log"), Buffer.alloc(1024 * 1024 + 1));
+  assert.equal(scan().skippedOversize, 1);
+  assert.equal(scan().status, "incomplete");
+  fs.writeFileSync(path.join(root, "source"), "synthetic-secret");
+  fs.linkSync(path.join(root, "source"), path.join(root, "main.log"));
+  assert.equal(scan().inspected, 0);
+  for (let i = 0; i < 33; i++) fs.writeFileSync(path.join(root, "error-" + i + ".log"), "");
+  assert.equal(scan().candidateListTruncated, true);
+  assert.equal(scan().status, "incomplete");
 });

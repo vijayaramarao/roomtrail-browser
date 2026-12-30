@@ -8,7 +8,8 @@ const os = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
 const { findToolbarTarget, isToolbarTarget, TOOLBAR_READY } = require("./windows-toolbar-target");
 
-const { reportingSnapshot, publicInventory, reportingConfiguration, applicationEvents } = require("./windows-crash-summary");
+const { reportingSnapshot, reportingConfiguration, applicationEvents } = require("./windows-crash-summary");
+const { inventoryCrashEvidence } = require("./windows-crash-inventory");
 const hostedSmoke = process.env.GITHUB_ACTIONS === "true";
 
 const appPath = path.resolve(process.argv[2] || "");
@@ -596,98 +597,6 @@ function redactCrashMarkers(value) {
   let redacted = String(value);
   for (const marker of [...crashMarkers, disabledPath]) redacted = redacted.split(marker).join("[REDACTED_CRASH_SMOKE_MARKER]");
   return redacted;
-}
-
-function isInsideProfile(profileRoot, candidate) {
-  const relative = path.relative(profileRoot, candidate);
-  return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
-}
-
-function isCrashEvidencePath(relativePath) {
-  const normalized = relativePath.split(path.sep).join("/");
-  return /(^|\/)(crashpad|crashes|crash reports?|reports?)(\/|$)/i.test(normalized)
-    || /(^|\/)[^/]*(crash|\.dmp$|\.mdmp$)/i.test(normalized);
-}
-
-function inventoryCrashEvidence(profilePath) {
-  const limits = { files: 10000, candidates: 32, fileBytes: 1024 * 1024, totalBytes: 8 * 1024 * 1024 };
-  const root = fs.realpathSync.native(profilePath);
-  const pending = [root];
-  const candidates = [];
-  let filesVisited = 0;
-  let traversalTruncated = false;
-
-  while (pending.length) {
-    const directory = pending.pop();
-    const directoryStat = fs.lstatSync(directory);
-    if (directoryStat.isSymbolicLink()) continue;
-    const resolvedDirectory = fs.realpathSync.native(directory);
-    if (!isInsideProfile(root, resolvedDirectory)) throw new Error("Crash-evidence inventory escaped the isolated profile");
-    if (!directoryStat.isDirectory()) continue;
-    const entries = fs.readdirSync(resolvedDirectory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      if (filesVisited === limits.files) {
-        traversalTruncated = true;
-        pending.length = 0;
-        break;
-      }
-      const entryPath = path.join(resolvedDirectory, entry.name);
-      const entryStat = fs.lstatSync(entryPath);
-      if (entryStat.isSymbolicLink()) continue;
-      const resolvedEntry = fs.realpathSync.native(entryPath);
-      if (!isInsideProfile(root, resolvedEntry)) throw new Error("Crash-evidence inventory found a path outside the isolated profile");
-      if (entryStat.isDirectory()) {
-        pending.push(resolvedEntry);
-        continue;
-      }
-      if (!entryStat.isFile()) continue;
-      filesVisited++;
-      const relativePath = path.relative(root, resolvedEntry);
-      if (isCrashEvidencePath(relativePath)) candidates.push({ relativePath, resolvedPath: resolvedEntry, size: entryStat.size });
-    }
-  }
-
-  const inspected = [];
-  const skippedOversize = [];
-  let inspectedBytes = 0;
-  for (const candidate of candidates.slice(0, limits.candidates)) {
-    if (candidate.size > limits.fileBytes || candidate.size > limits.totalBytes - inspectedBytes) {
-      skippedOversize.push({ path: candidate.relativePath, size: candidate.size });
-      continue;
-    }
-    const descriptor = fs.openSync(candidate.resolvedPath, "r");
-    try {
-      const openedStat = fs.fstatSync(descriptor);
-      if (!openedStat.isFile() || openedStat.size !== candidate.size || openedStat.size > limits.fileBytes
-        || openedStat.size > limits.totalBytes - inspectedBytes) {
-        skippedOversize.push({ path: candidate.relativePath, size: openedStat.size });
-        continue;
-      }
-      const content = Buffer.alloc(openedStat.size);
-      let offset = 0;
-      while (offset < content.length) {
-        const bytesRead = fs.readSync(descriptor, content, offset, content.length - offset, offset);
-        if (bytesRead === 0) break;
-        offset += bytesRead;
-      }
-      inspectedBytes += offset;
-      inspected.push({ path: candidate.relativePath, size: offset, containsMarker: containsCrashMarker(content.subarray(0, offset)) });
-    } finally {
-      fs.closeSync(descriptor);
-    }
-  }
-  return {
-    profile: profilePath,
-    filesVisited,
-    traversalTruncated,
-    candidateFiles: candidates.length,
-    candidateListTruncated: candidates.length > limits.candidates,
-    inspectedBytes,
-    inspected,
-    skippedOversize,
-    retainedEvidenceContainsMarkers: inspected.some(item => item.containsMarker),
-    limits
-  };
 }
 
 async function assertToolbarSemantics(cdp) {
@@ -1929,8 +1838,13 @@ async function stopApp(child) {
   await stopApp(app);
   await delay(500);
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "Roomtrail stdout/stderr must not expose synthetic page markers");
-  const crashEvidence = inventoryCrashEvidence(userDataDir);
-  process.stdout.write(`Crash evidence inventory: ${JSON.stringify(hostedSmoke ? publicInventory(crashEvidence) : crashEvidence)}\n`);
+  const crashEvidence = inventoryCrashEvidence(userDataDir, crashMarkers);
+  process.stdout.write(`Crash evidence inventory: ${JSON.stringify(crashEvidence)}\n`);
+  process.stdout.write(`Profile diagnostic marker scan: ${crashEvidence.status}\n`);
+  if (crashEvidence.status === "present") {
+    process.exitCode = 1;
+    return;
+  }
   process.stdout.write("Windows integration passed: isolated profile; toolbar CSP blocks representative inline/eval and remote resource/connection/form probes without fixture traffic, the toolbar protocol rejects a non-allowlisted local path, and toolbar controls remain functional; representative toolbar controls have names; workspace/tab selection and tab stops agree with state; Arrow/Home/End keyboard navigation preserves intended focus across rerenders; Ctrl+Plus/Minus/0 page zoom works from page and toolbar focus, stays within 50%-300%, exposes visible tab-specific feedback and polite change announcements, and preserves focus and active page state; Space pauses and resumes site filtering and toggles Restore tabs with matching focus, labels and workspace state; restoration defaults off; HTTP popup requests stay in Roomtrail tabs without separate native windows; eight representative unsupported popup scheme families are denied without tabs, targets, or fixture requests; tracker filtering and workspace isolation work; credentials/queries/fragments are stripped from saved and restored state while live navigation keeps them; legacy/current settings are cleaned on disk; opt-out and Clear space remove saved URLs; concurrent Clear space requests collapse to one operation and one blank tab; Clear space removes cookies, local storage, IndexedDB, service-worker registrations, Cache Storage, HTTP cache, and a synthetic OPFS entry while preserving workspace configuration and separately seeded OPFS and other site data in another partition; representative notification, geolocation, synthetic microphone/camera, clipboard-read, and MIDI SysEx permission requests are explicitly denied before and after restart and across workspace partitions; two smoke-only active-page renderer crashes keep the browser alive, keep synthetic page markers out of app diagnostics and fixed state/UI, preserve workspace/tab state and toolbar semantics, and allow normal Reload recovery after each crash; one CDP-triggered GPU-process crash preserves browser/page state and toolbar semantics; one smoke-only fixed nonzero main-process exit omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; one loopback-CDP-triggered native main-process crash omits synthetic markers from captured diagnostics and relaunches the saved workspace/page state; the first smoke-only toolbar renderer crash triggers one automatic toolbar reload while preserving browser/page state and semantics, while a second crash remains unrecovered for a bounded observation window without killing the browser or page renderer; bounded crash evidence inside the retained isolated profile is inventoried.\n");
 })().catch(error => {
   if (hostedSmoke) {
