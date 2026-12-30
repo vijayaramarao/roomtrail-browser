@@ -13,6 +13,8 @@ This protocol prepares one privacy-bounded manual sample for crash/log review. I
 
 ## Packaged CI observation (supplemental only)
 
+Before the native crash, hosted smoke logs `Native crash WER configuration:` from read-only user and machine WER keys and their Policies counterparts. Only Disabled (DWORD 0–1) and Consent\DefaultConsent (DWORD 1–4) are reported. `missing` means key or value absent, `access-denied` means registry access was refused, and `unknown` covers unsupported values or probe failure. These runner settings do not resolve effective policy, establish transmission, or replace manual review.
+
 In the Windows package job, look for `Native crash WER entry counts` immediately after native crash recovery. It compares direct entries (files or directories) in local CrashDumps and user/machine WER queues and archives just before Browser.crash and after relaunch, before toolbar crashes. No recursion or content reads in these locations. Only `observed` with count zero means an opened directory was empty. Missing directories, unknown/access errors and truncation beyond 10,000 are incomplete. Unrelated activity and delayed reporting can affect either snapshot. Counts establish neither attribution, policy nor upload behavior.
 
 Actions prints only aggregate profile inventory and withholds failure diagnostics. Local runs retain detailed output for private inspection only. Neither snapshot replaces manual review.
