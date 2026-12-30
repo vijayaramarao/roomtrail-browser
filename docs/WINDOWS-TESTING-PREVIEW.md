@@ -64,6 +64,15 @@ Uninstalling Roomtrail keeps its profile and downloads by default. Manually
 deleting the Roomtrail user-data folder is permanent and should be done only
 after confirming nothing in it is needed.
 
+## Next Windows session for maintainers
+
+1. Match `git rev-parse HEAD` to the verified artifact and successful Windows package run. Keep sanitized source files together in a local temporary directory. The dated results below are historical, not passes for a newer build.
+2. Start with [crash/log privacy](WINDOWS-CRASH-LOG-PRIVACY-REVIEW.md) on a disposable VM with a fresh profile and synthetic localhost content. Prioritize Windows reporting, retained artifacts, native main-process failure and resource exhaustion. Use only reviewed bounded methods; leave unsafe cases untested. No visible files does not prove no upload.
+3. Use the linked protocols’ commands from the matching checkout: validate observations with `npm run report:crash-log`, then review all [data flows](WINDOWS-DATA-FLOW-REVIEW.md) including diagnostics (`npm run report:data-flow`). Repeat [human accessibility](WINDOWS-ACCESSIBILITY-TESTING.md) and the [manual site matrix](WINDOWS-REAL-SITE-TESTING.md) in separate clean profiles.
+4. Follow the [aggregate review](WINDOWS-BROAD-BEHAVIOR-REVIEW.md) for packaged checks, issue #2 review and `npm run report:broad-behavior`. Reports cannot supply missing observations. After a failure, fix and retest the full set on a new package.
+
+[Prior-release migration](WINDOWS-PRIOR-RELEASE-MIGRATION.md) is separate: use an unchanged published predecessor and a restorable VM snapshot, not a reinstall of the candidate.
+
 ## Partial Windows QA — 2026-12-26
 
 Candidate `c48fc1d111af22fc4956ba634dc3e7384f0cb287` ([Windows package job](https://github.com/vijayaramarao/roomtrail-browser/actions/runs/51783152589/job/160087054944)). No release gates changed.
@@ -90,4 +99,4 @@ The closed-schema [sanitized report](WINDOWS-DATA-FLOW-EVIDENCE-C48FC1D.md) reco
 - **Third-party services — pass.** Static declarations and the locked dependency inventory match the documented scope: DuckDuckGo receives user-initiated searches; visited sites and their dependencies receive ordinary page requests; EasyList/EasyPrivacy and the Ghostery filtering engine are bundled and run locally; and GitHub delivers candidate files and provenance. `THIRD_PARTY_NOTICES.md`, `DEPENDENCY_ATTRIBUTIONS.md`, the runtime SBOM/source manifest, and the packaged **Legal** view cover bundled components. Roomtrail includes no app analytics, advertising SDK, app telemetry, account, sync, or payment service. Visited-page dependencies are not treated as Roomtrail services.
 - **Diagnostics and crash evidence — not-tested.** Windows upload behavior is unknown. Native main-process crashes and resource exhaustion were not tested, so the bounded absence of newly visible local artifacts cannot support a passing outcome.
 
-The data-flow aggregate therefore remains **INCOMPLETE**, and the broad privacy/data-flow and broad-behavior release gates stay open.
+The data-flow aggregate therefore remains **INCOMPLETE**, and the broad-behavior release gate stays open.
