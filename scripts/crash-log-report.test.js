@@ -98,7 +98,7 @@ test("resource exhaustion stays independent of passing crash checks and empty in
   assert.equal(overallOutcome(validateEvidence(value)), "FAIL");
 });
 
-const { countEntries, publicInventory } = require("./windows-crash-summary");
+const { countEntries, publicInventory, reportingConfiguration } = require("./windows-crash-summary");
 
 test("WER counts separate unavailable and partial reads from empty and capped observations", () => {
   for (const code of ["ENOENT", "EACCES"]) {
@@ -130,4 +130,30 @@ test("public crash inventory omits profile and file details without hiding marke
     traversalTruncated: false, inspected: 1, skippedOversize: 1, markers: "not-inspected" });
   assert.equal(publicInventory({ ...inventory, retainedEvidenceContainsMarkers: true }).markers, "present");
   assert.equal(publicInventory({ ...inventory, inspected: [file, file], skippedOversize: [] }).markers, "absent");
+});
+
+test("WER configuration preserves only scoped settings and bounded statuses", () => {
+  const result = reportingConfiguration(() => JSON.stringify({
+    user: { disabled: 0, defaultConsent: 4, server: "private" },
+    machine: { disabled: 1, defaultConsent: "missing" },
+    userPolicy: { disabled: "access-denied", defaultConsent: 1 },
+    machinePolicy: { disabled: 2, defaultConsent: "private" },
+    private: "private"
+  }));
+  assert.deepEqual(result, {
+    user: { disabled: 0, defaultConsent: 4 },
+    machine: { disabled: 1, defaultConsent: "missing" },
+    userPolicy: { disabled: "access-denied", defaultConsent: 1 },
+    machinePolicy: { disabled: "unknown", defaultConsent: "unknown" }
+  });
+});
+
+test("WER configuration fails closed without forwarding errors or malformed output", () => {
+  for (const run of [() => { throw new Error("private"); }, () => "private", () => "null"]) {
+    const result = reportingConfiguration(run);
+    assert.equal(Object.keys(result).length, 4);
+    for (const settings of Object.values(result)) {
+      assert.deepEqual(settings, { disabled: "unknown", defaultConsent: "unknown" });
+    }
+  }
 });

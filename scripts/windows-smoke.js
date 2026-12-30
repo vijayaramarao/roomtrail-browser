@@ -8,7 +8,7 @@ const os = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
 const { findToolbarTarget, isToolbarTarget, TOOLBAR_READY } = require("./windows-toolbar-target");
 
-const { reportingSnapshot, publicInventory } = require("./windows-crash-summary");
+const { reportingSnapshot, publicInventory, reportingConfiguration } = require("./windows-crash-summary");
 const hostedSmoke = process.env.GITHUB_ACTIONS === "true";
 
 const appPath = path.resolve(process.argv[2] || "");
@@ -1758,6 +1758,9 @@ async function stopApp(child) {
   }, "the restored crash page after restart isolation checks", app);
   process.stdout.write("Clear space isolation confirmed across main-process relaunch without reseeding.\n");
 
+  if (hostedSmoke) {
+    process.stdout.write(`Native crash WER configuration: ${JSON.stringify(reportingConfiguration())}\n`);
+  }
   const nativeCrashVersionResponse = await fetch("http://127.0.0.1:" + debugPort + "/json/version");
   assert.equal(nativeCrashVersionResponse.ok, true, "the loopback debugging endpoint should expose the browser target before the native main-process crash");
   const nativeCrashBrowserCdp = await cdpFor(await nativeCrashVersionResponse.json());

@@ -51,4 +51,56 @@ function publicInventory(inventory) {
   };
 }
 
-module.exports = { countEntries, reportingSnapshot, publicInventory };
+const configurationProbe = String.raw`
+$ErrorActionPreference = 'Stop'
+function Read-WerSetting($root, $subkey, $name) {
+  $key = $null
+  try {
+    $key = $root.OpenSubKey($subkey, $false)
+    if ($null -eq $key) { return 'missing' }
+    $value = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if ($null -eq $value) { return 'missing' }
+    if ($value -is [int] -and $value -in 0,1,2,3,4) { return $value }
+    return 'unknown'
+  } catch [UnauthorizedAccessException], [System.Security.SecurityException] {
+    return 'access-denied'
+  } catch {
+    return 'unknown'
+  } finally {
+    if ($null -ne $key) { $key.Dispose() }
+  }
+}
+$result = @{}
+foreach ($scope in 'user','machine','userPolicy','machinePolicy') {
+  $root = if ($scope.StartsWith('user')) { [Microsoft.Win32.Registry]::CurrentUser } else { [Microsoft.Win32.Registry]::LocalMachine }
+  $prefix = if ($scope.EndsWith('Policy')) { 'Software\Policies' } else { 'Software' }
+  $base = $prefix + '\Microsoft\Windows\Windows Error Reporting'
+  $result[$scope] = @{
+    disabled = Read-WerSetting $root $base 'Disabled'
+    defaultConsent = Read-WerSetting $root ($base + '\Consent') 'DefaultConsent'
+  }
+}
+$result | ConvertTo-Json -Compress
+`;
+
+function reportingConfiguration(run = require("node:child_process").execFileSync) {
+  let data;
+  try {
+    data = JSON.parse(run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", configurationProbe],
+      { encoding: "utf8", timeout: 5000, maxBuffer: 8192, stdio: ["ignore", "pipe", "ignore"] }));
+  } catch {
+    // Never forward subprocess diagnostics or partial output.
+    data = {};
+  }
+  const result = {};
+  for (const scope of ["user", "machine", "userPolicy", "machinePolicy"]) {
+    const { disabled, defaultConsent } = data?.[scope] ?? {};
+    result[scope] = {
+      disabled: [0, 1, "missing", "access-denied"].includes(disabled) ? disabled : "unknown",
+      defaultConsent: [1, 2, 3, 4, "missing", "access-denied"].includes(defaultConsent) ? defaultConsent : "unknown"
+    };
+  }
+  return result;
+}
+
+module.exports = { countEntries, reportingSnapshot, publicInventory, reportingConfiguration };
