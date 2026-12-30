@@ -8,7 +8,7 @@ const os = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
 const { findToolbarTarget, isToolbarTarget, TOOLBAR_READY } = require("./windows-toolbar-target");
 
-const { reportingSnapshot, publicInventory, reportingConfiguration } = require("./windows-crash-summary");
+const { reportingSnapshot, publicInventory, reportingConfiguration, applicationEvents } = require("./windows-crash-summary");
 const hostedSmoke = process.env.GITHUB_ACTIONS === "true";
 
 const appPath = path.resolve(process.argv[2] || "");
@@ -1766,6 +1766,7 @@ async function stopApp(child) {
   const nativeCrashBrowserCdp = await cdpFor(await nativeCrashVersionResponse.json());
   const reportingBefore = hostedSmoke ? reportingSnapshot() : null;
   const nativeCrashExitPromise = new Promise(resolve => app.once("exit", (code, signal) => resolve({ code, signal })));
+  const eventStart = Date.now();
   const nativeCrashCommand = nativeCrashBrowserCdp.command("Browser.crash").then(
     () => null,
     error => error
@@ -1818,6 +1819,7 @@ async function stopApp(child) {
   if (hostedSmoke) {
     const reporting = { before: reportingBefore, afterRecovery: reportingSnapshot() };
     process.stdout.write(`Native crash WER entry counts: ${JSON.stringify(reporting)}\n`);
+    process.stdout.write(`Native crash Application events: ${JSON.stringify(applicationEvents(eventStart, Date.now()))}\n`);
   }
 
   const stateBeforeToolbarCrash = stateAfterNativeCrash;

@@ -103,4 +103,57 @@ function reportingConfiguration(run = require("node:child_process").execFileSync
   return result;
 }
 
-module.exports = { countEntries, reportingSnapshot, publicInventory, reportingConfiguration };
+function applicationEvents(start, end, run = require("node:child_process").execFileSync) {
+  const unavailable = { status: "unavailable" };
+  if (![start, end].every(Number.isSafeInteger) || start < 0 || end <= start ||
+      end - start > 120000 || end > 8640000000000000) return unavailable;
+
+  const probe = String.raw`
+$ErrorActionPreference = 'Stop'
+$query = "*[System[TimeCreated[@SystemTime >= '${new Date(start).toISOString()}' and @SystemTime <= '${new Date(end).toISOString()}'] and ((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Windows Error Reporting'] and EventID=1001) or (Provider[@Name='Application Hang'] and EventID=1002))]]"
+try {
+  $records = @(Get-WinEvent -LogName Application -FilterXPath $query -MaxEvents 201 -ErrorAction Stop)
+} catch {
+  if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound,*') { exit 1 }
+  $records = @()
+}
+if ($records.Count -gt 200) { Write-Output 'inconclusive'; exit 0 }
+$matchesFound = 0
+foreach ($record in $records) {
+  $xml = [xml]$record.ToXml()
+  $dataFields = $xml.Event.EventData.Data
+  $field = 'AppName'
+  if ($record.Id -eq 1001) {
+    # P1 is not an executable for arbitrary WER signatures.
+    $types = @($dataFields | Where-Object { $_.Name -eq 'EventName' })
+    if ($types.Count -ne 1 -or $types[0].InnerText -notin 'APPCRASH','BEX','BEX64','AppHangB1') {
+      Write-Output 'inconclusive'; exit 0
+    }
+    $field = 'P1'
+  }
+  $names = @($dataFields | Where-Object { $_.Name -eq $field })
+  if ($names.Count -ne 1 -or $names[0].InnerText -notmatch '^[^\\/:]+\.exe$') {
+    Write-Output 'inconclusive'; exit 0
+  }
+  if ([string]::Equals($names[0].InnerText, 'Roomtrail.exe', [StringComparison]::OrdinalIgnoreCase)) {
+    $matchesFound++
+  }
+}
+Write-Output "$($records.Count):$matchesFound"
+`;
+  try {
+    const output = run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", probe],
+      { encoding: "utf8", timeout: 5000, maxBuffer: 8192, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (output === "inconclusive") return { status: output };
+    const counts = /^(\d{1,3}):(\d{1,3})$/.exec(output);
+    if (!counts) return unavailable;
+    const candidates = Number(counts[1]);
+    const roomtrail = Number(counts[2]);
+    if (candidates > 200 || roomtrail > candidates) return unavailable;
+    return { status: "observed", candidates, roomtrail };
+  } catch {
+    return unavailable;
+  }
+}
+
+module.exports = { countEntries, reportingSnapshot, publicInventory, reportingConfiguration, applicationEvents };
