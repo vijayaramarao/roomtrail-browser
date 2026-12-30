@@ -157,3 +157,32 @@ test("WER configuration fails closed without forwarding errors or malformed outp
     }
   }
 });
+
+const { applicationEvents } = require("./windows-crash-summary");
+
+test("Application events use bounded paired filters and named structured fields only", () => {
+  let probe;
+  const result = applicationEvents(0, 1000, (_, args) => {
+    probe = args.at(-1);
+    return "200:2\r\n";
+  });
+  assert.deepEqual(result, { status: "observed", candidates: 200, roomtrail: 2 });
+  for (const part of ["-LogName Application", "-MaxEvents 201", ">= '1970-01-01T00:00:00.000Z'",
+    "<= '1970-01-01T00:00:01.000Z'", "Application Error'] and EventID=1000",
+    "Windows Error Reporting'] and EventID=1001", "Application Hang'] and EventID=1002",
+    "EventData.Data", "'AppName'", "'EventName'", "'P1'", "'Roomtrail.exe'", "OrdinalIgnoreCase"]) {
+    assert.ok(probe.includes(part));
+  }
+  assert.ok(!/Message|FormatDescription|AppPath/i.test(probe));
+});
+
+test("Application evidence separates zero from incomplete or unsafe responses", () => {
+  const read = value => applicationEvents(1, 2, () => value);
+  assert.deepEqual(read("0:0"), { status: "observed", candidates: 0, roomtrail: 0 });
+  assert.deepEqual(read("inconclusive"), { status: "inconclusive" });
+  for (const value of ["", "201:0", "1:2", "1:-1", "0:0\nprivate path", "inconclusive:secret"]) {
+    assert.deepEqual(read(value), { status: "unavailable" });
+  }
+  assert.deepEqual(applicationEvents(1, 2, () => { throw Error("private"); }), { status: "unavailable" });
+  assert.deepEqual(applicationEvents(0, 120001, () => "0:0"), { status: "unavailable" });
+});
