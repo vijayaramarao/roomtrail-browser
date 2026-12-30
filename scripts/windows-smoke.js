@@ -119,7 +119,14 @@ async function checkSession(toolbar, active, separate, activeId, child) {
   process.stdout.write("Windows loopback login redirect, session isolation and logout passed.\n");
 }
 
+const disabledPath = "/disabled-82ab91";
+let disabledHits = 0;
 const server = http.createServer((req, res) => {
+  if (req.url.split("?")[0] === disabledPath) {
+    disabledHits++;
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    return res.end("<title>Disposable</title>");
+  }
   if (req.url.startsWith("/session/")) return serveSession(req, res);
   if (req.url === "/silent.wav") {
     const wav = silentWav();
@@ -587,7 +594,7 @@ function containsCrashMarker(value) {
 
 function redactCrashMarkers(value) {
   let redacted = String(value);
-  for (const marker of crashMarkers) redacted = redacted.split(marker).join("[REDACTED_CRASH_SMOKE_MARKER]");
+  for (const marker of [...crashMarkers, disabledPath]) redacted = redacted.split(marker).join("[REDACTED_CRASH_SMOKE_MARKER]");
   return redacted;
 }
 
@@ -1761,6 +1768,37 @@ async function stopApp(child) {
   if (hostedSmoke) {
     process.stdout.write(`Native crash WER configuration: ${JSON.stringify(reportingConfiguration())}\n`);
   }
+  // Leave a formerly saved page open in the background during the existing crash.
+  const disabledUrl = `http://localhost:${server.address().port}${disabledPath}`;
+  await cdp.evaluate('window.browserAPI.addWorkspace("Disposable")');
+  const disposableId = (await cdp.evaluate("window.browserAPI.state()")).activeWorkspaceId;
+  assert.ok(!stateAfterMainExit.workspaces.some(item => item.id === disposableId));
+  const readSettings = () => JSON.parse(fs.readFileSync(path.join(userDataDir, "workspaces.json"), "utf8"));
+  const assertDisabledSettings = () => {
+    const settings = readSettings();
+    const record = settings.workspaces.find(item => item.id === disposableId);
+    assert.equal(record?.restoreTabs, false);
+    assert.equal(record.savedTabs.length, 0);
+    assert.ok(!JSON.stringify(settings).includes(disabledPath), "disabled address must stay out of settings");
+  };
+  await cdp.evaluate("window.browserAPI.setRestoreTabs(true)");
+  await cdp.evaluate(`window.browserAPI.navigate(${JSON.stringify(disabledUrl)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    const record = readSettings().workspaces.find(item => item.id === disposableId);
+    return disabledHits > 0 && current.activeUrl === disabledUrl && !current.tabs[0].loading
+      && record?.restoreTabs && record.savedTabs.includes(disabledUrl);
+  }, "the disposable address to load and persist", app);
+  await cdp.evaluate("window.browserAPI.setRestoreTabs(false)");
+  assertDisabledSettings();
+  assert.ok((await cdp.evaluate("window.browserAPI.state()")).activeUrl === disabledUrl);
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  const beforeNativeCrash = await cdp.evaluate("window.browserAPI.state()");
+  assert.ok(beforeNativeCrash.activeUrl === crashUrl && beforeNativeCrash.activeWorkspaceId === activeWorkspaceId);
+  assert.ok(beforeNativeCrash.workspaces.find(item => item.id === activeWorkspaceId)?.restoreTabs);
+  assertDisabledSettings();
+  const hitsBeforeCrash = disabledHits;
+
   const nativeCrashVersionResponse = await fetch("http://127.0.0.1:" + debugPort + "/json/version");
   assert.equal(nativeCrashVersionResponse.ok, true, "the loopback debugging endpoint should expose the browser target before the native main-process crash");
   const nativeCrashBrowserCdp = await cdpFor(await nativeCrashVersionResponse.json());
@@ -1787,6 +1825,7 @@ async function stopApp(child) {
   cdp = null;
   clearCdp.close();
   clearCdp = null;
+  assertDisabledSettings();
   assert.ok(nativeCrashExit.code !== 0 || nativeCrashExit.signal !== null, "the native main-process crash must not look like a successful exit");
   assert.equal(containsCrashMarker(diagnostics.join("")), false, "captured diagnostics after the native main-process crash must not expose synthetic page markers");
 
@@ -1804,7 +1843,7 @@ async function stopApp(child) {
     return current?.activeUrl === crashUrl && current.tabs.every(tab => tab.loading === false) ? current : null;
   }, "the saved active page after the native main-process crash and relaunch", app, 25000);
   assert.equal(stateAfterNativeCrash.activeWorkspaceId, stateAfterMainExit.activeWorkspaceId, "native main-process crash recovery should preserve the active workspace");
-  assert.deepEqual(stateAfterNativeCrash.workspaces, stateAfterMainExit.workspaces, "native main-process crash recovery should preserve bounded workspace state");
+  assert.deepEqual(stateAfterNativeCrash.workspaces, beforeNativeCrash.workspaces, "native main-process crash recovery should preserve bounded workspace state");
   assert.equal(stateAfterNativeCrash.tabs.length, stateAfterMainExit.tabs.length, "native main-process crash recovery should restore the saved tab count");
   assert.equal(stateAfterNativeCrash.activeError, "", "native main-process crash recovery should restore the active page without a stale error");
   const nativeCrashPageTarget = await waitFor(async () => {
@@ -1822,7 +1861,26 @@ async function stopApp(child) {
     process.stdout.write(`Native crash Application events: ${JSON.stringify(applicationEvents(eventStart, Date.now()))}\n`);
   }
 
-  const stateBeforeToolbarCrash = stateAfterNativeCrash;
+  // Exercise lazy restoration on first selection as well as startup.
+  assertDisabledSettings();
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(disposableId)})`);
+  await waitFor(async () => {
+    const current = await cdp.evaluate("window.browserAPI.state()");
+    return current.activeWorkspaceId === disposableId && current.activeUrl === "" && current.activeError === ""
+      && current.tabs.length === 1 && current.tabs[0].url === "" && !current.tabs[0].loading
+      && !JSON.stringify(current).includes(disabledPath)
+      && await cdp.evaluate(`document.getElementById("address").value === ""
+        && !document.getElementById("restore-tabs").checked
+        && !document.body.textContent.includes(${JSON.stringify(disabledPath)})`);
+  }, "one blank tab with restoration disabled after native crash recovery", app);
+  assertDisabledSettings();
+  await cdp.evaluate(`window.browserAPI.selectWorkspace(${JSON.stringify(activeWorkspaceId)})`);
+  const stateBeforeToolbarCrash = await cdp.evaluate("window.browserAPI.state()");
+  assert.deepEqual(stateBeforeToolbarCrash, stateAfterNativeCrash, "the recovered opt-in workspace should remain intact");
+  await assertToolbarSemantics(cdp);
+  assertDisabledSettings();
+  assert.equal(disabledHits, hitsBeforeCrash, "native recovery must not replay the disabled address");
+  process.stdout.write("Native crash recovery: opt-out stayed blank without replay; opt-in tabs restored.\n");
   assert.equal(await cdp.evaluate("window.browserAPI.smokeCrashToolbar()"), true, "the explicitly enabled smoke action should crash the toolbar renderer");
   cdp.close();
   cdp = null;
