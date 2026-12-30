@@ -97,3 +97,37 @@ test("resource exhaustion stays independent of passing crash checks and empty in
   value.syntheticMarkerHandling.processDiagnostics = "present";
   assert.equal(overallOutcome(validateEvidence(value)), "FAIL");
 });
+
+const { countEntries, publicInventory } = require("./windows-crash-summary");
+
+test("WER counts separate unavailable and partial reads from empty and capped observations", () => {
+  for (const code of ["ENOENT", "EACCES"]) {
+    assert.deepEqual(countEntries(() => { throw Object.assign(new Error("private"), { code }); }),
+      { status: code === "ENOENT" ? "missing" : "unknown" });
+  }
+  for (const size of [0, 10000, 10001, -1]) {
+    let reads = 0;
+    let closed = false;
+    const result = countEntries(() => ({
+      readSync() {
+        if (size === -1 && reads === 1) throw new Error("private");
+        return reads++ === size ? null : { name: "private" };
+      },
+      closeSync() { closed = true; }
+    }));
+    assert.equal(closed, true);
+    assert.equal(reads <= 10001, true);
+    assert.deepEqual(result, size < 0 ? { status: "unknown" } :
+      { status: size > 10000 ? "truncated" : "observed", count: Math.min(size, 10000) });
+  }
+});
+
+test("public crash inventory omits profile and file details without hiding marker findings", () => {
+  const file = { path: "private", size: 12345 };
+  const inventory = { profile: "private", candidateFiles: 2, candidateListTruncated: false,
+    traversalTruncated: false, inspected: [file], skippedOversize: [file], inspectedBytes: 12345 };
+  assert.deepEqual(publicInventory(inventory), { candidateFiles: 2, candidateListTruncated: false,
+    traversalTruncated: false, inspected: 1, skippedOversize: 1, markers: "not-inspected" });
+  assert.equal(publicInventory({ ...inventory, retainedEvidenceContainsMarkers: true }).markers, "present");
+  assert.equal(publicInventory({ ...inventory, inspected: [file, file], skippedOversize: [] }).markers, "absent");
+});

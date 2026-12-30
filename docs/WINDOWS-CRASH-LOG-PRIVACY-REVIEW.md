@@ -11,6 +11,12 @@ This protocol prepares one privacy-bounded manual sample for crash/log review. I
 - Use only fixed synthetic markers. Never search artifacts for real page content. Record only `absent`, `present`, or `not-inspected`; never record the marker value.
 - Inventory locally. Count only recognized, oversized, excess, and unrecognized candidate artifacts, each capped at 10,000. Do not put names, paths, sizes, contents, hashes, timestamps, or excerpts in the input or report.
 
+## Packaged CI observation (supplemental only)
+
+In the Windows package job, look for `Native crash WER entry counts` immediately after native crash recovery. It compares direct entries (files or directories) in local CrashDumps and user/machine WER queues and archives just before Browser.crash and after relaunch, before toolbar crashes. No recursion or content reads in these locations. Only `observed` with count zero means an opened directory was empty. Missing directories, unknown/access errors and truncation beyond 10,000 are incomplete. Unrelated activity and delayed reporting can affect either snapshot. Counts establish neither attribution, policy nor upload behavior.
+
+Actions prints only aggregate profile inventory and withholds failure diagnostics. Local runs retain detailed output for private inspection only. Neither snapshot replaces manual review.
+
 ## Manual review sequence
 
 1. Confirm the packaged app identifies the exact 40-character revision. Record bounded Windows edition/build, architecture, and the applicable enumerated OS crash-reporting mode.
